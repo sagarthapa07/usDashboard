@@ -9,6 +9,16 @@ button {
   width: 100%;
 }
 
+/* Card colours: sab primary colour se bante hain (inline style ki zarurat nahi) */
+.kh-big,
+.kh-row,
+.kh-c {
+  --c: var(--primaryClr); /* text / pill / button colour */
+  --t: var(--primaryLightClr); /* halka tint (pill background) */
+  --g1: color-mix(in srgb, var(--primaryClr) 82%, white); /* gradient start (halka) */
+  --g2: color-mix(in srgb, var(--primaryClr) 72%, black); /* gradient end (gehra) */
+}
+
 /* =============== Hero =============== */
 .kh-hero {
   display: flex;
@@ -170,7 +180,8 @@ button {
 }
 .kh-s {
   position: relative;
-  flex: 0 0 280px;
+  flex: 1 1 auto;
+  max-width: 460px;
 
   input {
     width: 100%;
@@ -567,6 +578,31 @@ button {
   &:hover,
   &.on {
     color: var(--dangerClr);
+  }
+}
+
+/* Featured card ki cover image */
+.kh-big .bg {
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+/* Error me Retry button */
+.kh-retry {
+  margin-left: 10px;
+  padding: 7px 14px;
+  border: 1.5px solid var(--primaryClr);
+  border-radius: var(--radius);
+  background: var(--cardBgClr);
+  color: var(--primaryClr);
+  font: 600 13px var(--fontFamily);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--primaryLightClr);
   }
 }
 

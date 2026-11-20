@@ -1,5 +1,5 @@
 /* Course details page - saare colors/fonts global theme se.
-   --c / --t / --g1 / --g2 category ke hisaab se TS se aate hain. */
+   --c / --t / --g1 / --g2 TS (themeVars) se aate hain, primary colour par based. */
 :host {
   display: block;
 }
@@ -25,7 +25,6 @@ button {
   }
 }
 
-/* Design me detail page 1120px beech me hai. Poori width chahiye to max-width hata do */
 .cd-wrap {
   width: 100%;
 }
@@ -609,7 +608,7 @@ button {
     border-radius: 9px;
     display: grid;
     place-items: center;
-    background: var(--rc);
+    background: var(--rc, var(--primaryClr));
     color: var(--whiteClr);
     font-size: 16px;
   }

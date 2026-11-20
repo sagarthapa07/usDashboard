@@ -1,38 +1,30 @@
-<!-- Thumbnail (gradient + icon) + status badge -->
+<!-- Thumbnail (cover image ya gradient + icon) + status badge -->
 <ng-template #thumb let-w let-pill="pill">
-  <div class="kh-th" [class]="'kh-th v' + (w.id % 3)">
-    <i class="bi ic" [class]="getCat(w.category).icon"></i>
-    <span class="wb-st" [class.u]="statusOf(w) !== 'recorded'">{{ badgeOf(w) }}</span>
+  <div class="kh-th" [class]="'kh-th v' + w.variant">
+    @if (w.coverImg && !isBroken(w.id)) {
+      <img class="cover" [src]="w.coverImg" alt="" loading="lazy" (error)="onImgError(w.id)" />
+    } @else {
+      <i class="bi ic" [class]="w.theme.icon"></i>
+    }
+    <span class="wb-st" [class.u]="w.status !== 'recorded'">{{ badgeOf(w) }}</span>
     @if (pill) {
-      <span class="kh-pill">{{ getCat(w.category).label }}</span>
+      <span class="kh-pill">{{ pillLabel }}</span>
     }
   </div>
 </ng-template>
 
-<!-- Date + length -->
+<!-- Date -->
 <ng-template #meta let-w>
-  <span><i class="bi bi-calendar3"></i>{{ w.date | date: 'longDate' }}</span>
-  <span><i class="bi bi-clock"></i>{{ w.minutes }} {{ text.minUnit }}</span>
+  <span><i class="bi bi-calendar3"></i>{{ w.posted }}</span>
 </ng-template>
 
 <div class="lib-in">
-  <!-- ===== Hero: title + stats + chips + search ===== -->
+  <!-- ===== Hero: title + search ===== -->
   <section class="kh-hero">
     <div class="kh-top">
       <div class="kh-txt">
         <h1>{{ text.title }}</h1>
         <p>{{ text.subtitle }}</p>
-        <div class="kh-st">
-          @for (s of statCards(); track s.sub) {
-            <div [style]="{ '--c': s.color, '--b': s.tint }">
-              <span class="ico"><i class="bi" [class]="s.icon"></i></span>
-              <span>
-                <b>{{ s.title }}</b>
-                <small>{{ s.sub }}</small>
-              </span>
-            </div>
-          }
-        </div>
       </div>
 
       <div class="art" aria-hidden="true">
@@ -45,20 +37,6 @@
     </div>
 
     <div class="kh-bar">
-      <div class="kh-ch" role="group" [attr.aria-label]="text.title">
-        @for (c of categories; track c.key) {
-          <button
-            type="button"
-            [class.on]="category() === c.key"
-            [attr.aria-pressed]="category() === c.key"
-            [style]="{ '--c': c.color, '--t': c.tint }"
-            (click)="setCategory(c.key)"
-          >
-            <i class="bi" [class]="c.icon"></i>{{ c.label }}
-          </button>
-        }
-      </div>
-
       <div class="kh-s">
         <i class="bi bi-search"></i>
         <input
@@ -75,16 +53,27 @@
 
   @if (loading()) {
     <div class="kh-e">{{ text.loading }}</div>
+  } @else if (error()) {
+    <div class="kh-e">
+      {{ errorText }}
+      <button type="button" class="kh-retry" (click)="load()">{{ retryText }}</button>
+    </div>
   } @else {
     <!-- ===== Featured (1 bada + 2 chhote) ===== -->
     @if (showFeatured()) {
       @let big = featured()[0];
       <div class="kh-ft">
-        <button type="button" class="kh-big" [style]="vars(getCat(big.category))" (click)="open(big)">
-          <div class="bg"><i class="bi" [class]="getCat(big.category).icon"></i></div>
-          <span class="kh-tag">{{ statusOf(big) === 'recorded' ? text.tagFeatured : text.tagNext }}</span>
+        <button type="button" class="kh-big" [style]="vars(big.theme)" (click)="open(big)">
+          <div class="bg">
+            @if (big.coverImg && !isBroken(big.id)) {
+              <img [src]="big.coverImg" alt="" (error)="onImgError(big.id)" />
+            } @else {
+              <i class="bi" [class]="big.theme.icon"></i>
+            }
+          </div>
+          <span class="kh-tag">{{ text.tagFeatured }}</span>
           <h2>{{ big.title }}</h2>
-          <p>{{ summaryOf(big) }}</p>
+          <p>{{ big.summary }}</p>
           <div class="kh-mt">
             <ng-container *ngTemplateOutlet="meta; context: { $implicit: big }"></ng-container>
             <span class="go"><i class="bi bi-arrow-right"></i></span>
@@ -93,12 +82,14 @@
 
         <div class="kh-side">
           @for (w of featured().slice(1); track w.id) {
-            <button type="button" class="kh-row" [style]="vars(getCat(w.category))" (click)="open(w)">
-              <ng-container *ngTemplateOutlet="thumb; context: { $implicit: w, pill: false }"></ng-container>
+            <button type="button" class="kh-row" [style]="vars(w.theme)" (click)="open(w)">
+              <ng-container
+                *ngTemplateOutlet="thumb; context: { $implicit: w, pill: false }"
+              ></ng-container>
               <div class="kh-bd">
-                <span class="kh-pill">{{ getCat(w.category).label }}</span>
+                <span class="kh-pill">{{ pillLabel }}</span>
                 <h3>{{ w.title }}</h3>
-                <p>{{ summaryOf(w) }}</p>
+                <p>{{ w.summary }}</p>
                 <div class="kh-ft2">
                   <ng-container *ngTemplateOutlet="meta; context: { $implicit: w }"></ng-container>
                   <span class="kh-ar"><i class="bi bi-arrow-right"></i></span>
@@ -115,8 +106,8 @@
       <div>
         <h2>{{ text.listTitle }}</h2>
         <small aria-live="polite">
-          {{ text.showingLabel }} {{ shownCount() }} {{ text.ofLabel }} {{ filtered().length }}
-          {{ filtered().length === 1 ? text.countSingular : text.countPlural }}
+          {{ text.showingLabel }} {{ shownCount() }} {{ text.ofLabel }} {{ totalCount() }}
+          {{ totalCount() === 1 ? text.countSingular : text.countPlural }}
         </small>
       </div>
 
@@ -147,19 +138,21 @@
       @if (noResults()) {
         <div class="kh-e">{{ text.emptyText }}</div>
       } @else {
-        @for (w of pageItems(); track w.id) {
+        @for (w of rest(); track w.id) {
           <article
             class="kh-c"
             tabindex="0"
             role="link"
-            [style]="vars(getCat(w.category))"
+            [style]="vars(w.theme)"
             (click)="open(w)"
             (keydown.enter)="open(w)"
           >
-            <ng-container *ngTemplateOutlet="thumb; context: { $implicit: w, pill: true }"></ng-container>
+            <ng-container
+              *ngTemplateOutlet="thumb; context: { $implicit: w, pill: true }"
+            ></ng-container>
             <div class="kh-bd">
               <h3>{{ w.title }}</h3>
-              <p>{{ summaryOf(w) }}</p>
+              <p>{{ w.summary }}</p>
               <div class="kh-ft2">
                 <ng-container *ngTemplateOutlet="meta; context: { $implicit: w }"></ng-container>
                 <span class="kh-ar"><i class="bi bi-arrow-right"></i></span>
@@ -171,12 +164,14 @@
     </div>
 
     <!-- ===== Pagination (shared) ===== -->
-    <app-pagination
-      [totalItems]="rest().length"
-      [pageSize]="pageSize()"
-      [currentPage]="currentPage()"
-      (pageChange)="goTo($event)"
-      (pageSizeChange)="onPageSize($event)"
-    ></app-pagination>
+    @if (items().length) {
+      <app-pagination
+        [totalItems]="pagerTotal()"
+        [pageSize]="pageSize()"
+        [currentPage]="page()"
+        (pageChange)="goTo($event)"
+        (pageSizeChange)="onPageSize($event)"
+      ></app-pagination>
+    }
   }
 </div>

@@ -5394,7 +5394,7 @@ export const PASSWORD_PAGE_TEXT: PasswordPageText = {
 /* =====================================================
    31. SAMPLE PROPOSALS page ka data
    ===================================================== */
-export const SP_PAGE_SIZE = 12;
+export const SP_PAGE_SIZE = 15;
 
 // Card par proposal ka details page (details page banne par route yahin se badal dena)
 export const SP_ROUTE_DETAIL = '/sample-proposal';
@@ -5447,10 +5447,10 @@ export const SP_PAGE_TEXT: SampleProposalPageText = {
   tutorialUrl: '',
   searchPlaceholder: 'Search proposals by title, keyword...',
   searchAria: 'Search sample proposals',
-  areaLabel: 'Area of Interest',
-  areaAll: 'All Categories',
+  areaAll: 'All Areas of Interest',
+  areaLabel: 'Areas of Interest',
   selectAll: 'Select All',
-  areaSearchPlaceholder: 'Search',
+  areaSearchPlaceholder: 'Search area of interest',
   areaNothing: 'Nothing found',
   areasSelectedSuffix: 'areas selected',
   pillAll: 'All',
@@ -5697,8 +5697,8 @@ export const EB_PAGE_TEXT: EbookPageText = {
   subtitle: 'Free guides and handbooks to help you raise funds and run stronger programs.',
   searchPlaceholder: 'Search ebooks by title, keyword...',
   searchAria: 'Search ebooks',
-  areaLabel: 'Area of Interest',
-  areaAll: 'All Categories',
+  areaAll: 'All Areas of Interest',
+  areaLabel: 'Areas of Interest',
   selectAll: 'Select All',
   areaSearchPlaceholder: 'Search',
   areaNothing: 'Nothing found',
@@ -5971,8 +5971,8 @@ export const TV_PAGE_TEXT: TrainingVideoPageText = {
   title: 'Training Videos',
   subtitle:
     'Watch recorded webinars on fundraising, strategy and NGO management, led by industry experts.',
-  areaLabel: 'Area of Interest',
   areaAll: 'All Areas of Interest',
+  areaLabel: 'Areas of Interest',
   searchLabel: 'Search',
   searchPlaceholder: 'Search videos or presenters...',
   searchAria: 'Search training videos',
@@ -6132,8 +6132,9 @@ export const MOCK_TRAINING_VIDEOS: TrainingVideo[] = [
 /* =====================================================
    34. ARTICLES page ka data
    ===================================================== */
-export const ARTICLE_DEFAULT_PAGE_SIZE = 10;
-export const ARTICLE_FEATURED_COUNT = 3; // 1 bada + 2 chhote card (sirf "All" + "Latest first" me)
+export const ARTICLE_DEFAULT_PAGE_SIZE = 15;
+export const ARTICLE_FEATURED_COUNT = 3;
+export const ARTICLE_FIRST_PAGE_GRID = 10;
 
 // Card / details page ka route (details = /article/:id)
 export const ARTICLE_ROUTE_DETAIL = '/article';
@@ -6314,23 +6315,7 @@ export const ARTICLE_DETAIL_TEXT: ArticleDetailText = {
   notFoundText: 'This article may have been moved or removed.',
 };
 
-export const ARTICLE_AUTHORS: ArticleAuthor[] = [
-  {
-    name: 'Priya Nair',
-    role: 'Grants Research Editor',
-    bio: 'Priya tracks new funding calls across 40 countries and writes about practical ways small teams can compete for them.',
-  },
-  {
-    name: 'Daniel Okafor',
-    role: 'Senior Funding Analyst',
-    bio: 'Daniel has reviewed more than 2,000 applications and now helps organisations understand what funders actually score.',
-  },
-  {
-    name: 'Maya Lindqvist',
-    role: 'Proposal Coach',
-    bio: 'Maya has coached over 150 nonprofits through their first major proposal, from concept note to final budget.',
-  },
-];
+export const ARTICLE_AUTHORS: ArticleAuthor[] = [];
 
 // Har category ka default article body. Kisi article ka apna body chahiye to mkArticle ke baad override kar do
 // (Real app me ye poora body API se aayega)
@@ -6558,7 +6543,8 @@ export const MOCK_ARTICLES: Article[] = [
   mkArticle(22, "From Pilot to Scale: A Youth Program's Funding Journey", 'stories', 66),
 ];
 
-export const WEBINAR_DEFAULT_PAGE_SIZE = 8;
+export const WEBINAR_DEFAULT_PAGE_SIZE = 15;
+export const WEBINAR_FIRST_PAGE_GRID = 10;
 export const WEBINAR_PAGE_SIZES = [4, 8, 12];
 export const WEBINAR_FEATURED_COUNT = 3; // 1 bada + 2 chhote card (sirf "All" + "Latest first" me)
 
@@ -7143,7 +7129,6 @@ export const getWebinarStatus = (w: Webinar, now: number = Date.now()): WebinarS
 export const getWebinar = (id: number): Webinar | null =>
   MOCK_WEBINARS.find((w) => w.id === id) ?? null;
 
-
 export const COURSE_PAGE_SIZES = [4, 8, 12];
 export const COURSE_DEFAULT_PAGE_SIZE = 8;
 
@@ -7552,18 +7537,19 @@ export const getSavedCourseIds = (): number[] => csRead<number[]>(COURSE_SAVED_K
 
 export const setSavedCourseIds = (ids: number[]): void => csWrite(COURSE_SAVED_KEY, ids);
 
-export const getCourseProgress = (id: number): CourseProgress =>
+export const getCourseProgress = (id: number | string): CourseProgress =>
   csRead<Record<string, CourseProgress>>(COURSE_PROGRESS_KEY, {})[id] ?? {
     started: false,
     done: [],
   };
 
-export const setCourseProgress = (id: number, p: CourseProgress): void => {
+export const setCourseProgress = (id: number | string, p: CourseProgress): void => {
   const all = csRead<Record<string, CourseProgress>>(COURSE_PROGRESS_KEY, {});
   all[id] = p;
   csWrite(COURSE_PROGRESS_KEY, all);
 };
-
+// Page 1 (bina search) pe grid me kitne card (3 featured + 6 grid = 9 = 8 + 1)
+// export const WEBINAR_FIRST_PAGE_GRID = 6;
 
 /* =====================================================
    35. PDF VIEWER + SAMPLE PROPOSAL / EBOOK DETAILS

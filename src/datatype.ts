@@ -32,7 +32,7 @@ export interface GrantCardData {
   isFav?: boolean;
   eligibility?: string[];
   orgType?: string;
-  image?: string; 
+  image?: string;
   url?: string;
 }
 export type ResourceType = 'proposal' | 'ebook' | 'video' | 'article' | 'course';
@@ -1453,8 +1453,8 @@ export interface LatestGrantsRequest {
   memberId: string;
   platform: string;
   viewType: string;
-  countries: (number | string)[];
-  issues: (number | string)[];
+  countries: DropdownItem[]; // pehle (number | string)[] tha
+  issues: DropdownItem[]; // pehle (number | string)[] tha
   toDate: string | null;
   fromDate: string | null;
 }
@@ -1479,7 +1479,6 @@ export interface LatestGrantsResponse {
   pageCount: number;
 }
 
-
 // ---------- Grant Detail (side panel) ----------
 export interface GrantDetailRequest {
   url: string;
@@ -1488,20 +1487,617 @@ export interface GrantDetailRequest {
   platform: string;
 }
 
-// Panel me jo data dikhana hai (API response se normalize hoke aayega)
+/* ===== DEADLINE FREE GRANTS API ===== */
+export interface DeadlineFreeGrantsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  countries: DropdownItem[];
+  issues: DropdownItem[];
+}
+
+// Is API me id aur dateVal nahi aate
+export interface DeadlineFreeGrantApiItem {
+  image: string;
+  url: string;
+  title: string;
+  category: string;
+  donorAgency: string;
+  grantSize: string;
+  posted: string; // "November 09, 2026"
+  deadline: string; // hamesha "Ongoing"
+}
+
+export interface DeadlineFreeGrantsResponse {
+  status: number;
+  message: string;
+  grants: DeadlineFreeGrantApiItem[];
+  pageCount: number;
+}
+
+/* ===== AUTH ===== */
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthTokenResponse {
+  status: number;
+  message: string;
+  tokenResponse?: {
+    jwtToken: string;
+  };
+}
+
+// Login API ko jo body jaati hai (password encrypted hota hai)
+export interface LoginApiPayload {
+  email: string;
+  password: string; // encryptData1 se encrypt kiya hua
+  RefURL: string;
+  userIP: string;
+}
+
+export interface CalendarGrantsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  countries: { id: number | string; name: string }[];
+  dateVal: string;
+}
+
+/* ---------- Deadline Calendar ---------- */
+export type ViewMode = 'grid' | 'list' | 'calendar';
+export type CalSortKey = 'newest' | 'funding' | 'title';
+export type Urgency = 'u1' | 'u2' | 'u3';
+
+export interface CalSortOption {
+  key: CalSortKey;
+  label: string;
+}
+
+export interface CalViewOption {
+  key: ViewMode;
+  label: string;
+}
+
+// Filter bar ki value (API sirf ek date leti hai)
+export interface CalFilter {
+  date: string; // YYYY-MM-DD
+}
+
+// Calendar ka ek din (day = null matlab khaali jagah)
+export interface CalCell {
+  date: string;
+  day: number | null;
+  isToday: boolean;
+}
+
+// Side panel me jo dikhana hai (API response se normalize hoke aata hai)
 export interface GrantDetailView {
-  image?: string;
-  description?: string;
-  amount?: string;
-  type?: string;
-  category?: string;
-  location?: string;
-  donor?: string;
-  donorType?: string;
-  posted?: string; // ISO date
-  deadline?: string; // ISO date
-  eligibility?: string[];
-  websiteUrl?: string;
+  title: string;
+  image: string;
+  intro: string;
+  contentHtml: string;
+  amount: string;
+  type: string;
+  duration: string;
+  donor: string;
+  focus: string;
+  locationLabel: string;
+  locationFull: string;
+  posted: string; // ISO
+  deadline: string; // ISO ('' = ongoing)
+  ongoing: boolean;
+  linkUrl: string;
+  eligibility: string[];
+}
+
+/* ---------- Bookmark (Save grant) ---------- */
+export interface AddBookmarkRequest {
+  memberId: number;
+  bookmarkId: number; // naya save karte waqt 0
+  referenceId: number; // grant ka id
+  recordType: string; // "Funding opportunity"
+}
+
+export interface AddBookmarkResponse {
+  status: number;
+  message: string;
+  successCode: number; // 1 = success
+  result: { favoriteId: number } | null;
 }
 
 
+export interface RemoveBookmarkRequest {
+  bookmarkId: number; // AddBookmark se mila favoriteId
+  referenceId: number; // remove me 0
+  memberId: number; // remove me 0
+  recordType: string; // remove me ""
+}
+
+export interface RemoveBookmarkResponse {
+  status: number;
+  message: string;
+  successCode: number; // 1 = success
+}
+
+/* ---------- Member cookie (login ke time save hota hai) ---------- */
+export interface MemberCookie {
+  memberId: string; // encrypted key, jaise "q4kvSpcHhvH7Ldy5EfUsZA||"
+  name: string;
+  email: string;
+}
+
+export type GrantAudience = 'organization' | 'business' | 'individual';
+
+export interface EntitiesGrantsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  entityType: GrantAudience;
+  // Filters optional hain, sirf tab jaate hain jab user ne chune ho
+  countries?: { id: number | string; name: string }[];
+  issues?: { id: number | string; name: string }[];
+  fromDate?: string;
+  toDate?: string;
+}
+
+/* ---------- Sample Proposals API ---------- */
+export interface SampleProposalSearchRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  issues: { id: number | string; name: string }[];
+  searchText: string;
+}
+
+export interface SampleProposalApiItem {
+  image: string;
+  url: string;
+  title: string;
+  donorAgency: string;
+  isListed: number;
+  isDownload: number;
+}
+
+export interface SampleProposalSearchResponse {
+  status: number;
+  message: string;
+  sampleProposals: SampleProposalApiItem[];
+  pageCount: number;
+}
+
+export interface MemberDownloadsRequest {
+  memberId: string;
+  platform: string;
+  planId: string;
+  proposalId: string;
+}
+
+export interface MemberDownloadItem {
+  id: string;
+  memberId: string;
+  refId: string;
+  isDownloaded: number;
+  downloadTimeStamp: string;
+  downloadType: string;
+  title: string;
+  platform: string;
+  image: string;
+  url: string;
+  documentFile: string;
+}
+
+export interface MemberDownloadsResponse {
+  status: number;
+  message: string;
+  memberDownloads: MemberDownloadItem[];
+  note?: string;
+}
+
+export interface MemberCookie {
+  memberId: string;
+  name: string;
+  email: string;
+  planId: string;
+  platform: string;
+}
+
+export interface EbookApiItem {
+  downloadIndex: string;
+  image: string;
+  url: string;
+  title: string;
+  category: string;
+  downloadLink: string;
+}
+
+export interface EbookSearchRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  categories: { id: number | string; name: string }[];
+  searchText: string;
+}
+
+export interface EbookSearchResponse {
+  status: number;
+  message: string;
+  eBooks: EbookApiItem[];
+  pageCount: number;
+}
+
+/* ---------- ARTICLES (API) ---------- */
+export interface LatestArticlesRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  searchText: string;
+}
+
+export interface ArticleApiItem {
+  image: string;
+  url: string;
+  title: string;
+  intro: string;
+  posted: string;
+  // Ye teeno backend se aane chahiye (abhi list response me nahi hain)
+  recordId?: string;
+  bookmarkId?: string;
+  favorite?: boolean;
+}
+
+export interface LatestArticlesResponse {
+  status: number;
+  message: string;
+  articles: ArticleApiItem[];
+  pageCount: number;
+}
+
+// Page par dikhne wala card (API item se banta hai)
+export interface ArticleCard {
+  id: string; // url hi unique key hai
+  slug: string; // url ka last part
+  url: string;
+  title: string;
+  summary: string;
+  coverImg: string;
+  posted: string;
+  readMinutes: number;
+  variant: number; // thumbnail ke gol design ka variant (0-2)
+  theme: ArticleCategory; // sirf colours ke liye
+  recordId?: string;
+  bookmarkId?: string;
+}
+
+export interface ArticleBookmarkAddRequest {
+  memberId: string;
+  recordId: string;
+  recordType: string;
+  timestamp: string;
+}
+
+export interface ArticleBookmarkAddResponse {
+  status: number;
+  message: string;
+  bookmark?: {
+    id: string;
+    memberId: string;
+    recordId: string;
+    recordType: string;
+    timestamp: string;
+  };
+  favorite?: boolean;
+}
+
+export interface ArticleBookmarkRemoveRequest {
+  id: string;
+}
+
+export interface ArticleBookmarkRemoveResponse {
+  status: number;
+  message: string;
+}
+
+/* ---------- ARTICLE DETAIL (API) ---------- */
+export interface ArticleDetailItem {
+  id: string; // recordId, bookmark isi se hota hai
+  title: string;
+  url: string;
+  posted: string;
+  posedVal?: number;
+  description: string;
+  status: string;
+  text: string; // HTML
+  categoryId: string;
+  image: string;
+  type: string;
+  authorId: string;
+}
+
+export interface ArticleAuthor {
+  id: string;
+  name: string;
+  bio: string; // HTML
+  image: string;
+}
+
+export interface ArticleRecent {
+  title: string;
+  url: string;
+}
+
+export interface ArticleFavorite {
+  id: string | null;
+  memberId: string | null;
+  recordId: string | null;
+  recordType: string | null;
+  timestamp: string | null;
+}
+
+export interface ArticleDetailResponse {
+  status: number;
+  message: string;
+  article?: ArticleDetailItem | null;
+  author?: ArticleAuthor | null;
+  recentArticles?: ArticleRecent[];
+  isFavorite?: boolean;
+  favorite?: ArticleFavorite | null;
+}
+
+/* ===== Training Videos ===== */
+export interface VideoApiItem {
+  image: string;
+  url: string;
+  title: string;
+  author: string;
+  category: string;
+  series: string;
+  seriesURL: string;
+  videoPlatform: string;
+}
+
+export interface VideoSearchRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  series: string;
+  issues: { id: number | string; name: string }[];
+  countries: any[];
+  searchText: string;
+}
+
+export interface VideoSearchResponse {
+  status: number;
+  message: string;
+  videos: VideoApiItem[];
+  pageCount: number;
+}
+
+export interface VideoDetailAuthor {
+  id: string;
+  name: string;
+  bio: string;
+  image: string;
+}
+
+export interface VideoDetailAttachment {
+  id: string;
+  videoId: string;
+  attachmentType: string;
+  caption: string;
+  attachmentFile: string;
+  status: string;
+}
+
+export interface VideoDetailInfo {
+  id: string;
+  title: string;
+  categoryId: string;
+  description: string;
+  url: string;
+  status: string;
+  thumbpic: string;
+  updateTime: string;
+  updateTimeVal: number;
+  authorId: string;
+  videoPlatform: string;
+}
+
+export interface VideoDetailResponse {
+  status: number;
+  message: string;
+  video: VideoDetailInfo;
+  author: VideoDetailAuthor | null;
+  attachments: VideoDetailAttachment[];
+  isFavorite: boolean;
+  favorite: {
+    id: string | null;
+    memberId: string | null;
+    recordId: string | null;
+    recordType: string | null;
+    timestamp: string | null;
+  };
+}
+
+export interface ResourceBookmarkAddRequest {
+  memberId: string;
+  recordId: string;
+  recordType: string; // 'Course', 'Video', 'Article' ...
+  timestamp: string;
+}
+export interface ResourceBookmarkAddResponse {
+  status: number;
+  message: string;
+  bookmark?: {
+    id: string;
+    memberId: string;
+    recordId: string;
+    recordType: string;
+    timestamp: string;
+  };
+  favorite?: boolean;
+}
+
+export interface ResourceBookmarkRemoveRequest {
+  id: string;
+}
+
+export interface ResourceBookmarkRemoveResponse {
+  status: number;
+  message: string;
+}
+
+export interface CourseApiItem {
+  id: string;
+  title: string;
+  intro: string;
+  contents: string;
+  landingUrl: string;
+  status: string;
+  image: string | null;
+  studyTime: string;
+  videoTime: string;
+  trainerId: string;
+  trainer: string;
+  trainerBio: string | null;
+  trainerImage: string | null;
+  price: string | null;
+}
+
+export interface CourseSearchRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  searchText: string;
+}
+
+export interface CourseSearchResponse {
+  status: number;
+  message: string;
+  courses: CourseApiItem[];
+  pageCount: number;
+}
+
+export interface CourseListItem {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  image: string | null;
+  trainer: string;
+  minutes: number;
+  quick: boolean;
+  variant: number;
+}
+
+
+export interface CourseDetailResponse {
+  status: number;
+  message?: string;
+  course?: CourseApiItem | null;
+  courses?: CourseApiItem[];
+  pageCount?: number;
+  isFavorite?: boolean;
+  favorite?: { id?: string } | null;
+}
+
+export interface LatestWebinarsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  searchText: string;
+}
+
+export interface WebinarApiItem {
+  image: string;
+  url: string; // "article/fa/webinar-on-..."
+  title: string;
+  intro: string;
+  posted: string; // "November 09, 2026"
+}
+
+export interface LatestWebinarsResponse {
+  status: number;
+  message: string;
+  articles: WebinarApiItem[];
+  pageCount: number;
+}
+
+export interface WebinarCard {
+  id: string;
+  slug: string;
+  url: string;
+  title: string;
+  summary: string;
+  coverImg: string;
+  posted: string;
+  postedTs: number;
+  status: WebinarStatus;
+  variant: number;
+  theme: WebinarCategory;
+}
+
+export interface WebinarDetailItem {
+  id: string;
+  title: string;
+  url: string;
+  posted: string;
+  posedVal: number;
+  description: string;
+  status: string;
+  text: string; // HTML (date, time, aim, objectives, subjects, trainer)
+  categoryId: string;
+  image: string;
+  type: string;
+  authorId: string;
+}
+
+export interface WebinarDetailAuthor {
+  id: string;
+  name: string;
+  bio: string;
+  image: string;
+}
+
+export interface WebinarDetailRecent {
+  title: string;
+  url: string;
+}
+
+export interface WebinarDetailResponse {
+  status: number;
+  message: string;
+  article: WebinarDetailItem | null;
+  author: WebinarDetailAuthor | null;
+  recentArticles: WebinarDetailRecent[];
+  isFavorite: boolean;
+  favorite?: { id: string | null } | null;
+}

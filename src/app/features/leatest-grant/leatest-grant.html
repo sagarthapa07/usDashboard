@@ -161,10 +161,14 @@
             <p class="d-loading"><i class="bi bi-hourglass-split"></i> Loading details...</p>
           } @else if (detailError) {
             <p class="d-loading">
-              Details load nahi ho paye.
+              Could not load details.
               <button type="button" class="d-retry" (click)="retryDetail()">Retry</button>
             </p>
-            <p class="d-loading"><small>{{ detailErrMsg }}</small></p>
+            @if (detailErrMsg) {
+              <p class="d-loading">
+                <small>{{ detailErrMsg }}</small>
+              </p>
+            }
           } @else {
             <p>{{ detail?.intro || g.description || g.title }}</p>
           }
@@ -240,7 +244,7 @@
           </div>
         }
 
-        <!-- Actions -->
+        <!-- Actions (hamesha neeche, sticky) -->
         <div class="d-actions">
           <app-buttons (click)="onView(g)">View Full Details →</app-buttons>
           @if (detail?.linkUrl) {

@@ -3,7 +3,9 @@
   <section class="lt-hero">
     <span class="lt-eyebrow">APPLY ANYTIME, NO PRESSURE</span>
     <h1>Deadline Free <span>Grants</span></h1>
-    <p>Rolling-basis grants with no closing date. Filter them and open any grant to see its details.</p>
+    <p>
+      Rolling-basis grants with no closing date. Filter them and open any grant to see its details.
+    </p>
 
     <!-- MOBILE: Filters button (desktop par chhupa rehta hai) -->
     <button
@@ -22,23 +24,11 @@
 
     <div class="lt-filter two">
       <div class="lt-field">
-        <label for="fr-state">State</label>
-        <select id="fr-state" [(ngModel)]="draft.state" name="state">
-          <option value="">Select State…</option>
-          @for (s of states; track s.id) {
-            <option [value]="s.name">{{ s.name }}</option>
-          }
-        </select>
+        <app-filter-dropdown type="state" [multiple]="true" [(selected)]="draft.state" />
       </div>
 
       <div class="lt-field">
-        <label for="fr-area">Area of Interest</label>
-        <select id="fr-area" [(ngModel)]="draft.area" name="area">
-          <option value="">Areas of Interest…</option>
-          @for (a of areas; track a.id) {
-            <option [value]="a.name">{{ a.name }}</option>
-          }
-        </select>
+        <app-filter-dropdown type="area" [multiple]="true" [(selected)]="draft.area" />
       </div>
 
       <div class="lt-actions">
@@ -60,7 +50,7 @@
       <div class="lt-list-head">
         <div>
           <h2>Deadline Free Grants</h2>
-          <small>Showing {{ pagedCards.length }} of {{ filteredCards.length }} results</small>
+          <small>Showing {{ pagedCards.length }} of {{ totalItems }} results</small>
         </div>
 
         <select
@@ -75,38 +65,22 @@
         </select>
       </div>
 
-      @if (filteredCards.length) {
-        <div class="lr-list">
-          @for (g of pagedCards; track g.id) {
-            <button type="button" class="lr" [class.on]="isSelected(g)" (click)="onSelect(g)">
-              <div class="lrt" [class]="'tone-' + g.tone">
-                <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i>
-              </div>
-
-              <div class="lrb">
-                <div class="lrg">
-                  @if (isSelected(g)) {
-                    <span class="s1">SELECTED</span>
-                  }
-                  <span class="s2">ONGOING</span>
-                  <span>{{ g.type ?? 'Grant' }}</span>
-                </div>
-
-                <h3>{{ g.title }}</h3>
-
-                <div class="lrm">
-                  <span class="a">{{ g.amount }}</span>
-                  <span class="p">Posted {{ g.posted | date: 'MMM d, y' }}</span>
-                  <span class="n">{{ g.donor }}</span>
-                </div>
-
-                @if (isSelected(g) && g.description) {
-                  <p>{{ g.description }}</p>
-                }
-              </div>
-            </button>
-          }
+      @if (loading) {
+        <div class="no-result">
+          <i class="bi bi-hourglass-split"></i>
+          <span>Loading grants...</span>
         </div>
+      } @else if (error) {
+        <div class="no-result">
+          <i class="bi bi-exclamation-circle"></i>
+          <span>{{ error }}</span>
+        </div>
+      } @else if (cards.length) {
+        <app-table
+          [grants]="pagedCards"
+          [selectedId]="selected?.id ?? null"
+          (select)="onSelect($event)"
+        ></app-table>
       } @else {
         <div class="no-result">
           <i class="bi bi-inbox"></i>
@@ -115,7 +89,7 @@
       }
 
       <app-pagination
-        [totalItems]="filteredCards.length"
+        [totalItems]="totalItems"
         [pageSize]="pageSize"
         [currentPage]="currentPage"
         (pageChange)="onPageChange($event)"
@@ -125,7 +99,7 @@
 
     <!-- RIGHT: Details panel -->
     @if (selected; as g) {
-      <aside class="lt-detail">
+      <aside class="lt-detail" id="lt-detail">
         <!-- MOBILE: wapas list par (desktop par chhupa rehta hai) -->
         <button type="button" class="d-back" (click)="closeDetail()">
           <i class="bi bi-arrow-left"></i> Back to results
@@ -133,7 +107,7 @@
 
         <!-- Top row: type, ONGOING, save -->
         <div class="d-head">
-          <span class="d-type">{{ g.type ?? 'Grant' }}</span>
+          <span class="d-type">{{ detail?.type ?? g.type ?? 'Grant' }}</span>
           <b class="d-status ongoing">● ONGOING</b>
           @if (g.isNew) {
             <span class="d-new">NEW</span>
@@ -151,14 +125,15 @@
 
         <h2>{{ g.title }}</h2>
         <div class="d-by">
-          <b>{{ g.donor }}</b> • Posted {{ g.posted | date: 'MMM d, y' }}
+          <b>{{ detail?.donor || g.donor }}</b> • Posted
+          {{ detail?.posted || g.posted | date: 'MMM d, y' }}
         </div>
 
         <!-- 3 stat boxes -->
         <div class="d-stats">
           <div class="st st-green">
             <small>Grant Range</small>
-            <b>{{ g.amount }}</b>
+            <b>{{ detail?.amount ?? g.amount }}</b>
           </div>
           <div class="st st-teal">
             <small>Deadline</small>
@@ -171,54 +146,75 @@
         </div>
 
         <div class="d-tags">
-          <span><i class="bi bi-geo-alt"></i>{{ g.state }}</span>
-          <span><i class="bi bi-tag"></i>{{ g.category }}</span>
+          <span [attr.title]="detail?.locationFull || null">
+            <i class="bi bi-geo-alt"></i>{{ detail?.locationLabel ?? g.state }}
+          </span>
+          <span><i class="bi bi-tag"></i>{{ detail?.type ?? g.category }}</span>
         </div>
 
+        <!-- Grant Intro -->
         <div class="d-sec">
           <h4>Grant Intro</h4>
-          <p>
-            {{ g.description ?? g.title }} {{ g.donor }} accepts applications on a rolling basis,
-            so there is no fixed closing date.
-          </p>
+          @if (detailLoading) {
+            <p class="d-loading"><i class="bi bi-hourglass-split"></i> Loading details...</p>
+          } @else if (detailError) {
+            <p class="d-loading">
+              Details load nahi ho paye.
+              <button type="button" class="d-retry" (click)="retryDetail()">Retry</button>
+            </p>
+            @if (detailErrMsg) {
+              <p class="d-loading">
+                <small>{{ detailErrMsg }}</small>
+              </p>
+            }
+          } @else {
+            <p>{{ detail?.intro || g.description || g.title }}</p>
+          }
         </div>
 
+        <!-- Funding -->
         <div class="d-sec">
           <h4>Funding</h4>
           <dl>
             <div>
               <dt>Grant Range</dt>
-              <dd>{{ g.amount }}</dd>
+              <dd>{{ detail?.amount ?? g.amount }}</dd>
             </div>
             <div>
               <dt>Grant Type</dt>
-              <dd>{{ g.type ?? 'Grant' }}</dd>
+              <dd>{{ detail?.type ?? g.type ?? 'Grant' }}</dd>
             </div>
-            <div>
-              <dt>Focus Area</dt>
-              <dd>{{ g.category }}</dd>
-            </div>
+            @if (detail?.duration) {
+              <div>
+                <dt>Duration</dt>
+                <dd>{{ detail?.duration }}</dd>
+              </div>
+            }
+            @if (detail?.focusAreas?.length) {
+              <div>
+                <dt>Focus Area</dt>
+                <dd>{{ detail!.focusAreas.slice(0, 3).join(', ') }}</dd>
+              </div>
+            }
             <div>
               <dt>Location</dt>
-              <dd>{{ g.state }}</dd>
+              <dd>{{ detail?.locationLabel ?? g.state }}</dd>
             </div>
           </dl>
         </div>
 
+        <!-- Donor -->
         <div class="d-sec">
           <h4>Donor</h4>
           <dl>
             <div>
               <dt>Donor Name</dt>
-              <dd>{{ g.donor }}</dd>
-            </div>
-            <div>
-              <dt>Donor Type</dt>
-              <dd>{{ sourceLabel(g) }}</dd>
+              <dd>{{ detail?.donor || g.donor }}</dd>
             </div>
           </dl>
         </div>
 
+        <!-- Dates -->
         <div class="d-sec">
           <h4>Dates</h4>
           <dl>
@@ -228,22 +224,36 @@
             </div>
             <div>
               <dt>Post Date</dt>
-              <dd>{{ g.posted | date: 'MMM d, y' }}</dd>
+              <dd>{{ detail?.posted || g.posted | date: 'MMM d, y' }}</dd>
             </div>
           </dl>
         </div>
 
-        <div class="d-sec">
-          <h4>Eligibility</h4>
-          <ul>
-            @for (e of eligibilityOf(g); track $index) {
-              <li>{{ e }}</li>
-            }
-          </ul>
-        </div>
+        <!-- Eligibility -->
+        @if (detail?.eligibility?.length) {
+          <div class="d-sec">
+            <h4>Eligibility</h4>
+            <ul>
+              @for (e of detail!.eligibility; track $index) {
+                <li>{{ e }}</li>
+              }
+            </ul>
+          </div>
+        } @else if (detail?.contentHtml) {
+          <div class="d-sec">
+            <h4>About this Grant</h4>
+            <div class="d-content" [innerHTML]="detail!.contentHtml"></div>
+          </div>
+        }
 
+        <!-- Actions (hamesha neeche, sticky) -->
         <div class="d-actions">
           <app-buttons (click)="onView(g)">View Full Details →</app-buttons>
+          @if (detail?.linkUrl) {
+            <app-buttons variant="outline" icon="bi-box-arrow-up-right" (click)="onApply()">
+              Official Website
+            </app-buttons>
+          }
         </div>
       </aside>
     }

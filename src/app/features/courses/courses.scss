@@ -41,43 +41,6 @@ button {
   }
 }
 
-/* Stats */
-.kh-st {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
-
-  > div {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 16px 6px 6px;
-    border-radius: 999px;
-    background: var(--cardBgClr);
-    box-shadow: var(--shadow);
-  }
-  .ico {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: var(--b);
-    color: var(--c);
-    font-size: 16px;
-  }
-  b {
-    display: block;
-    font: 700 var(--bodyFont) / 1.15 var(--fontFamily);
-    color: var(--navyClr);
-  }
-  small {
-    color: var(--mutedClr);
-    font-size: var(--smallFont);
-  }
-}
-
 /* Illustration (Bootstrap icons) */
 .art {
   position: relative;
@@ -127,7 +90,7 @@ button {
   }
 }
 
-/* =============== Toolbar: chips + search =============== */
+/* =============== Search bar =============== */
 .kh-bar {
   display: flex;
   align-items: center;
@@ -137,40 +100,10 @@ button {
   border: var(--border);
   background: color-mix(in srgb, var(--cardBgClr) 75%, transparent);
 }
-.kh-ch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-
-  button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 14px;
-    border-radius: var(--radius);
-    border: 1.5px solid color-mix(in srgb, var(--c) 20%, transparent);
-    background: var(--cardBgClr);
-    color: var(--c);
-    font: 600 13.5px var(--fontFamily);
-    white-space: nowrap;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--t);
-      border-color: var(--c);
-    }
-    &.on {
-      background: var(--c);
-      border-color: var(--c);
-      color: var(--whiteClr);
-    }
-  }
-}
 .kh-s {
   position: relative;
-  flex: 0 0 280px;
+  flex: 1 1 auto;
+  max-width: 460px;
 
   input {
     width: 100%;
@@ -207,6 +140,11 @@ button {
   margin: 0 0 24px;
 }
 .cs-fc {
+  --c: var(--primaryClr);
+  --t: var(--primaryLightClr);
+  --g1: color-mix(in srgb, var(--primaryClr) 82%, white);
+  --g2: color-mix(in srgb, var(--primaryClr) 72%, black);
+
   display: grid;
   grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
   column-gap: 26px;
@@ -220,7 +158,6 @@ button {
   box-shadow: var(--shadow);
   text-align: left;
   cursor: pointer;
-  font: inherit;
   color: var(--textClr);
   transition:
     border-color 0.18s,
@@ -254,7 +191,7 @@ button {
   color: var(--warningClr);
 }
 
-/* =============== Count | sort =============== */
+/* =============== Count =============== */
 .cs-bar {
   display: flex;
   flex-wrap: wrap;
@@ -262,29 +199,6 @@ button {
   justify-content: space-between;
   gap: 14px;
   margin-bottom: 16px;
-
-  label {
-    font-size: 13px;
-    color: var(--mutedClr);
-  }
-  select {
-    height: 38px;
-    margin-left: 8px;
-    padding: 0 10px;
-    font: inherit;
-    font-size: 13.5px;
-    color: var(--textClr);
-    border: 1.5px solid var(--borderClr);
-    border-radius: var(--radius);
-    background-color: var(--cardBgClr);
-    cursor: pointer;
-
-    &:focus {
-      outline: 0;
-      border-color: var(--primaryClr);
-      box-shadow: 0 0 0 3px var(--primaryLightClr);
-    }
-  }
 }
 .cs-rc {
   font-size: 13px;
@@ -305,6 +219,12 @@ button {
   );
 }
 .cs-c {
+  /* Colours: primary colour se bante hain */
+  --c: var(--primaryClr);
+  --t: var(--primaryLightClr);
+  --g1: color-mix(in srgb, var(--primaryClr) 82%, white);
+  --g2: color-mix(in srgb, var(--primaryClr) 72%, black);
+
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -313,6 +233,7 @@ button {
   border-radius: 18px;
   background: var(--cardBgClr);
   box-shadow: var(--shadow);
+  text-align: left;
   cursor: pointer;
   color: var(--textClr);
   transition:
@@ -346,7 +267,7 @@ button {
   }
 }
 
-/* Cover (gradient + icon) */
+/* Cover (image ya gradient + icon) */
 .cs-cv {
   position: relative;
   display: grid;
@@ -362,6 +283,14 @@ button {
     z-index: 1;
     font-size: 62px;
     line-height: 1;
+  }
+  .cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 1;
   }
   &::before,
   &::after {
@@ -423,36 +352,6 @@ button {
   color: #92600a;
   font: 700 12px var(--fontFamily);
 }
-.cs-bk {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  z-index: 2;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--textClr);
-  font-size: 16px;
-  cursor: pointer;
-
-  &.on {
-    background: var(--whiteClr);
-    color: var(--primaryClr);
-  }
-}
-
-.cs-pill {
-  align-self: flex-start;
-  padding: 4px 9px;
-  border-radius: 7px;
-  background: var(--t);
-  color: var(--c);
-  font: 700 var(--smallFont) var(--fontFamily);
-}
 
 /* Trainer */
 .cs-tr {
@@ -478,6 +377,7 @@ button {
   font: 700 11px var(--fontFamily);
 }
 
+/* Footer: minutes + Start course */
 .cs-ft {
   margin-top: auto;
   display: flex;
@@ -511,16 +411,31 @@ button {
 }
 
 .cs-fc:focus-visible,
-.cs-c:focus-visible,
-.cs-bk:focus-visible {
+.cs-c:focus-visible {
   outline: 2px solid var(--primaryClr);
   outline-offset: 3px;
 }
+
+/* Loading / error / empty */
 .cs-e {
   grid-column: 1 / -1;
   padding: 50px 0;
   text-align: center;
   color: var(--mutedClr);
+}
+.cs-retry {
+  margin-left: 10px;
+  padding: 7px 14px;
+  border: 1.5px solid var(--primaryClr);
+  border-radius: var(--radius);
+  background: var(--cardBgClr);
+  color: var(--primaryClr);
+  font: 600 13px var(--fontFamily);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--primaryLightClr);
+  }
 }
 
 /* =============== Responsive =============== */
@@ -529,19 +444,10 @@ button {
     flex-direction: column;
     align-items: stretch;
   }
-  .kh-ch {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
   .kh-s {
     flex: none;
     width: 100%;
+    max-width: none;
   }
 }
 @media (max-width: 800px) {
@@ -571,10 +477,6 @@ button {
 @media (max-width: 520px) {
   .cs-g {
     grid-template-columns: 1fr;
-  }
-  .cs-bar {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 @media (prefers-reduced-motion: reduce) {

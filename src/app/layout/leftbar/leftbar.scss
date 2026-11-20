@@ -30,12 +30,41 @@
 }
 
 .nav-in {
+  position: relative; /* close button ko andar position karne ke liye */
   display: flex;
   flex-direction: column;
   gap: 2px;
   width: 100%;
   height: 100%;
   padding: 14px 12px;
+}
+
+/* =============== Mobile close (X) button =============== */
+.close-btn {
+  display: none; /* desktop par hidden */
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primaryLightClr);
+  color: var(--primaryClr);
+  font-size: 15px;
+  cursor: pointer;
+  z-index: 2;
+
+  &:hover {
+    background: var(--primaryClr);
+    color: var(--whiteClr);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #4f8cff;
+    outline-offset: 2px;
+  }
 }
 
 /* =============== Brand =============== */
@@ -373,6 +402,9 @@
 
 /* =============== Tablet / Mobile: sidebar drawer ban jaata hai =============== */
 @media (max-width: 1000px) {
+  .grant-preview {
+    display: none;
+  }
   .nav {
     position: fixed;
     top: 0;
@@ -393,5 +425,10 @@
       box-shadow: 0 0 30px rgba(0, 0, 0, 0.4);
       transition: left 0.2s;
     }
+  }
+
+  /* Mobile par close button dikhao */
+  .close-btn {
+    display: grid;
   }
 }

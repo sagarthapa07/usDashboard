@@ -30,3 +30,27 @@ app-topbar {
   flex: 1;
   padding: 8px 24px 28px;
 }
+
+/* Backdrop: desktop par bilkul nahi dikhta */
+.backdrop {
+  display: none;
+}
+
+/* Mobile / Tablet: z-index order => leftbar (30) > topbar (20) > backdrop (10) > page */
+@media (max-width: 1000px) {
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: rgba(15, 31, 56, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+
+    &.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+}

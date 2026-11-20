@@ -1,9 +1,9 @@
-<div class="dc-page" [class.filters-open]="filtersOpen">
+<div class="dc-page" [class.filters-open]="filtersOpen" [class.detail-open]="detailOpen">
   <!-- ============ HERO + FILTERS (ek hi box) ============ -->
   <section class="dc-hero">
     <span class="dc-eyebrow">PLAN YOUR APPLICATIONS</span>
     <h1>Deadline <span>Calendar</span></h1>
-    <p>See every grant deadline at a glance. Switch between grid, list and calendar views.</p>
+    <p>See every grant deadline at a glance. Switch between list, grid and calendar views.</p>
 
     <!-- MOBILE: Filters button (desktop par chhupa rehta hai) -->
     <button
@@ -22,40 +22,11 @@
 
     <div class="dc-filter">
       <div class="dc-field">
-        <label for="dc-date">Deadline Date</label>
-        <select id="dc-date" [(ngModel)]="draft.date" name="date">
-          @for (o of dateOptions; track o.value) {
-            <option [value]="o.value">{{ o.label }}</option>
-          }
-        </select>
-      </div>
-
-      <div class="dc-field">
-        <label for="dc-status">Grant Status</label>
-        <select id="dc-status" [(ngModel)]="draft.status" name="status">
-          @for (o of statusOptions; track o.value) {
-            <option [value]="o.value">{{ o.label }}</option>
-          }
-        </select>
-      </div>
-
-      <div class="dc-field">
-        <label for="dc-amount">Funding Amount</label>
-        <select id="dc-amount" [(ngModel)]="draft.amount" name="amount">
-          @for (o of amountOptions; track o.value) {
-            <option [value]="o.value">{{ o.label }}</option>
-          }
-        </select>
-      </div>
-
-      <div class="dc-field">
-        <label for="dc-from">Deadline From</label>
-        <input id="dc-from" type="date" [(ngModel)]="draft.from" name="from" />
-      </div>
-
-      <div class="dc-field">
-        <label for="dc-to">Deadline To</label>
-        <input id="dc-to" type="date" [(ngModel)]="draft.to" name="to" />
+        <app-date-picker
+          label="Deadline Date"
+          placeholder="Select deadline date..."
+          [(value)]="draft.date"
+        ></app-date-picker>
       </div>
 
       <div class="dc-actions">
@@ -68,41 +39,14 @@
         </div>
       </div>
     </div>
-
-    <!-- ============ SELECTED FILTERS ============ -->
-    <div class="dc-selected">
-      <div class="sel-left">
-        <b>Selected Filters:</b>
-
-        @if (chipsList.length) {
-          @for (c of chipsList; track c.key) {
-            <span class="sel-chip">
-              {{ c.label }}
-              <button
-                type="button"
-                [attr.aria-label]="'Remove ' + c.label"
-                (click)="removeChip(c.key)"
-              >
-                <i class="bi bi-x-lg"></i>
-              </button>
-            </span>
-          }
-          <button type="button" class="clear-all" (click)="clearAll()">Clear All</button>
-        } @else {
-          <span class="sel-none">None — showing all upcoming deadlines</span>
-        }
-      </div>
-
-      <button type="button" class="save-search" (click)="saveSearch()">
-        <i class="bi" [class]="searchSaved ? 'bi-bookmark-fill' : 'bi-bookmark'"></i>
-        {{ searchSaved ? 'Search Saved' : 'Save Search' }}
-      </button>
-    </div>
   </section>
 
   <!-- ============ HEADING + SORT + VIEW TOGGLE ============ -->
   <div class="dc-head">
-    <h2>{{ filteredCards.length }} Grants Found</h2>
+    <div class="dc-title">
+      <h2>Deadline Calendar</h2>
+      <small>Showing {{ pagedCards.length }} of {{ totalItems }} results</small>
+    </div>
 
     <div class="dc-tools">
       <label class="sort">
@@ -129,158 +73,134 @@
     </div>
   </div>
 
-  <!-- ============ EMPTY ============ -->
-  @if (!filteredCards.length) {
-    <div class="no-result">
-      <i class="bi bi-inbox"></i>
-      <span>No grants match these filters.</span>
-    </div>
-  } @else {
-    <!-- ============ GRID VIEW ============ -->
-    @if (viewMode === 'grid') {
-      <div class="gc-grid">
-        @for (g of pagedCards; track g.id) {
-          <article class="gc" tabindex="0" (click)="onView(g)" (keydown.enter)="onView(g)">
-            <div class="gc-top">
-              <div class="tile" [class]="'tone-' + g.tone">
-                <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i>
-              </div>
-
-              <div class="gc-info">
-                <div class="gc-head">
-                  <span class="tag">{{ g.category }}</span>
-                  <button
-                    type="button"
-                    class="heart"
-                    [class.on]="g.isFav"
-                    [attr.aria-label]="g.isFav ? 'Remove from saved' : 'Save grant'"
-                    (click)="toggleFav(g, $event)"
-                  >
-                    <i class="bi" [class]="g.isFav ? 'bi-heart-fill' : 'bi-heart'"></i>
-                  </button>
-                </div>
-
-                <h3 [attr.title]="g.title">{{ g.title }}</h3>
-
-                <div class="gc-meta">
-                  <span class="st"><i class="bi bi-geo-alt"></i>{{ g.state }}</span>
-                  <span class="amt"><i class="bi bi-currency-dollar"></i>{{ g.amount }}</span>
-                </div>
-                <div class="gc-donor" [attr.title]="g.donor">
-                  <i class="bi bi-building"></i>{{ g.donor }}
-                </div>
-              </div>
-            </div>
-
-            <div class="gc-foot" [class]="urgency(g)">
-              <div class="gc-date">
-                <i class="bi bi-calendar3"></i>
-                <div>
-                  <small>Deadline</small>
-                  <b>{{ g.deadline | date: 'MMM d, y' }}</b>
-                </div>
-              </div>
-              <span class="left">{{ leftLabel(g) }}</span>
-            </div>
-          </article>
-        }
-      </div>
-    }
-
-    <!-- ============ LIST VIEW ============ -->
-    @if (viewMode === 'list') {
-      <div class="lr-list">
-        @for (g of pagedCards; track g.id) {
-          <article class="lr" tabindex="0" (click)="onView(g)" (keydown.enter)="onView(g)">
-            <div class="tile sm" [class]="'tone-' + g.tone">
-              <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i>
-            </div>
-
-            <div class="lrb">
-              <div class="lrg">
-                <span [class]="urgency(g)">{{ leftLabel(g) }}</span>
-                <span>{{ g.type ?? 'Grant' }}</span>
-              </div>
-              <h3>{{ g.title }}</h3>
-              <div class="lrm">
-                <span class="a">{{ g.amount }}</span>
-                <span class="d">Due {{ g.deadline | date: 'MMM d, y' }}</span>
-                <span class="n">{{ g.donor }}</span>
-              </div>
-            </div>
-          </article>
-        }
-      </div>
-    }
-
-    <!-- ============ CALENDAR VIEW ============ -->
-    @if (viewMode === 'calendar') {
-      <section class="cal">
-        <div class="cal-head">
-          <button type="button" class="nav-btn" aria-label="Previous month" (click)="prevMonth()">
-            <i class="bi bi-chevron-left"></i>
+  <!-- ============ CALENDAR (sirf Calendar view me, results ke upar) ============ -->
+  @if (viewMode === 'calendar') {
+    <section class="cal">
+      <div class="cal-head">
+        <button type="button" class="nav-btn" aria-label="Previous month" (click)="prevMonth()">
+          <i class="bi bi-chevron-left"></i>
+        </button>
+        <h2>{{ monthLabel }}</h2>
+        <div class="cal-right">
+          <button type="button" class="today-btn" (click)="goToday()">Today</button>
+          <button type="button" class="nav-btn" aria-label="Next month" (click)="nextMonth()">
+            <i class="bi bi-chevron-right"></i>
           </button>
-          <h2>{{ monthLabel }}</h2>
-          <div class="cal-right">
-            <button type="button" class="today-btn" (click)="goToday()">Today</button>
-            <button type="button" class="nav-btn" aria-label="Next month" (click)="nextMonth()">
-              <i class="bi bi-chevron-right"></i>
-            </button>
-          </div>
         </div>
+      </div>
 
-        <div class="cal-week">
-          @for (w of weekdays; track w) {
-            <span>{{ w }}</span>
-          }
-        </div>
+      <div class="cal-week">
+        @for (w of weekdays; track w) {
+          <span>{{ w }}</span>
+        }
+      </div>
 
-        <div class="cal-grid">
-          @for (c of cells; track $index) {
-            @if (c.day) {
-              <button
-                type="button"
-                class="cal-cell"
-                [class.today]="c.isToday"
-                [class.on]="c.date === selectedDate"
-                (click)="selectDay(c)"
-              >
-                <span class="num">{{ c.day }}</span>
-                @if (c.count) {
-                  <span class="pill" [class]="urgencyOfDate(c.date)">
-                    <b>{{ c.count }}</b
-                    ><em> {{ c.count === 1 ? 'grant' : 'grants' }}</em>
-                  </span>
-                }
-              </button>
-            } @else {
-              <span class="cal-blank"></span>
-            }
-          }
-        </div>
-      </section>
-
-      <!-- Selected din ke grants -->
-      @if (selectedDate) {
-        <section class="day" id="dc-day">
-          <div class="day-head">
-            <h3>{{ selectedItems.length }} closing on {{ selectedDate | date: 'MMM d, y' }}</h3>
+      <div class="cal-grid">
+        @for (c of cells; track $index) {
+          @if (c.day) {
             <button
               type="button"
-              class="day-close"
-              aria-label="Close list"
-              (click)="selectedDate = null"
+              class="cal-cell"
+              [class.today]="c.isToday"
+              [class.on]="c.date === selectedDate"
+              (click)="selectDay(c)"
             >
-              <i class="bi bi-x-lg"></i>
+              <span class="num">{{ c.day }}</span>
             </button>
-          </div>
+          } @else {
+            <span class="cal-blank"></span>
+          }
+        }
+      </div>
+    </section>
+  }
 
-          @if (selectedItems.length) {
-            <div class="lr-list">
-              @for (g of selectedItems; track g.id) {
-                <article class="lr" tabindex="0" (click)="onView(g)" (keydown.enter)="onView(g)">
-                  <div class="tile sm" [class]="'tone-' + g.tone">
+  <!-- ============ RESULTS ============ -->
+  <div id="dc-day" class="day">
+    @if (viewMode === 'grid') {
+      <!-- ---------- GRID VIEW (card click = full details page) ---------- -->
+      @if (loading || error || !cards.length) {
+        <ng-container *ngTemplateOutlet="status"></ng-container>
+      } @else {
+        <div class="gc-grid">
+          @for (g of pagedCards; track g.id) {
+            <article class="gc" tabindex="0" (click)="onView(g)" (keydown.enter)="onView(g)">
+              <div class="gc-top">
+                <div class="tile" [class]="'tone-' + g.tone">
+                  @if (g.image) {
+                    <img [src]="g.image" [alt]="g.title" loading="lazy" (error)="onImgError(g)" />
+                  } @else {
                     <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i>
+                  }
+                </div>
+
+                <div class="gc-info">
+                  <div class="gc-head">
+                    <span class="tag">{{ g.category }}</span>
+                    <button
+                      type="button"
+                      class="heart"
+                      [class.on]="g.isFav"
+                      [class.pending]="!isFavKnown(g)"
+                      [attr.aria-disabled]="!isFavKnown(g)"
+                      [attr.aria-label]="g.isFav ? 'Remove from saved' : 'Save grant'"
+                      (click)="toggleFav(g, $event)"
+                      (keydown.enter)="$event.stopPropagation()"
+                    >
+                      <i class="bi" [class]="g.isFav ? 'bi-heart-fill' : 'bi-heart'"></i>
+                    </button>
+                  </div>
+
+                  <h3 [attr.title]="g.title">{{ g.title }}</h3>
+
+                  <div class="gc-meta">
+                    <span class="st"><i class="bi bi-geo-alt"></i>{{ g.state }}</span>
+                    <span class="amt"><i class="bi bi-currency-dollar"></i>{{ g.amount }}</span>
+                  </div>
+                  <div class="gc-donor" [attr.title]="g.donor">
+                    <i class="bi bi-building"></i>{{ g.donor }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="gc-foot" [class]="urgency(g)">
+                <div class="gc-date">
+                  <i class="bi bi-calendar3"></i>
+                  <div>
+                    <small>Deadline</small>
+                    <b>{{ g.deadline | date: 'MMM d, y' }}</b>
+                  </div>
+                </div>
+                <span class="left">{{ leftLabel(g) }}</span>
+              </div>
+            </article>
+          }
+        </div>
+      }
+
+      <ng-container *ngTemplateOutlet="pager"></ng-container>
+    } @else {
+      <!-- ---------- LIST / CALENDAR VIEW (left list + right details) ---------- -->
+      <div class="dc-split">
+        <section class="dc-list">
+          @if (loading || error || !cards.length) {
+            <ng-container *ngTemplateOutlet="status"></ng-container>
+          } @else {
+            <div class="lr-list">
+              @for (g of pagedCards; track g.id) {
+                <article
+                  class="lr"
+                  [class.on]="g.id === selected?.id"
+                  tabindex="0"
+                  (click)="onSelect(g)"
+                  (keydown.enter)="onSelect(g)"
+                >
+                  <div class="tile sm" [class]="'tone-' + g.tone">
+                    @if (g.image) {
+                      <img [src]="g.image" [alt]="g.title" loading="lazy" (error)="onImgError(g)" />
+                    } @else {
+                      <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i>
+                    }
                   </div>
 
                   <div class="lrb">
@@ -298,25 +218,199 @@
                 </article>
               }
             </div>
-          } @else {
-            <div class="no-result">
-              <i class="bi bi-calendar-x"></i>
-              <span>No deadlines on this day.</span>
-            </div>
           }
-        </section>
-      }
-    }
 
-    <!-- Pagination: sirf Grid / List me -->
-    @if (viewMode !== 'calendar') {
-      <app-pagination
-        [totalItems]="filteredCards.length"
-        [pageSize]="pageSize"
-        [currentPage]="currentPage"
-        (pageChange)="onPageChange($event)"
-        (pageSizeChange)="onPageSizeChange($event)"
-      ></app-pagination>
+          <ng-container *ngTemplateOutlet="pager"></ng-container>
+        </section>
+
+        <!-- RIGHT: Details panel -->
+        @if (!loading && !error && selected; as g) {
+          <aside class="dc-detail">
+            <button type="button" class="d-back" (click)="closeDetail()">
+              <i class="bi bi-arrow-left"></i> Back to results
+            </button>
+
+            <!-- Top row -->
+            <div class="d-head">
+              <span class="d-type">{{ detail?.type ?? g.type ?? 'Grant' }}</span>
+              @if (isOngoing()) {
+                <b class="d-status">● ONGOING</b>
+              } @else if (isClosingSoon(g)) {
+                <b class="d-status soon">● CLOSING SOON</b>
+              } @else {
+                <b class="d-status">● OPEN</b>
+              }
+              @if (g.isNew) {
+                <span class="d-new">NEW</span>
+              }
+              <app-buttons
+                class="d-save"
+                variant="outline"
+                size="sm"
+                [icon]="g.isFav ? 'bi-bookmark-fill' : 'bi-bookmark'"
+                (click)="toggleSave(g)"
+              >
+                {{ g.isFav ? 'Saved' : 'Save' }}
+              </app-buttons>
+            </div>
+
+            <!-- Title + donor -->
+            <h2>{{ g.title }}</h2>
+            <div class="d-by">
+              <b>{{ detail?.donor || g.donor }}</b> • Posted
+              {{ detail?.posted || g.posted | date: 'MMM d, y' }}
+            </div>
+
+            <!-- Chips -->
+            <div class="d-chips">
+              <span class="green">{{ detail?.amount ?? g.amount }}</span>
+              <span class="orange">
+                Deadline:
+                @if (isOngoing()) {
+                  Ongoing
+                } @else {
+                  {{ deadlineOf(g) | date: 'MMM d, y' }}
+                }
+              </span>
+              <span class="plain" [attr.title]="detail?.locationFull || null">
+                {{ detail?.locationLabel ?? g.state }}
+              </span>
+            </div>
+
+            <!-- Grant Intro -->
+            <div class="d-sec">
+              <h4>Grant Intro</h4>
+              @if (detailLoading) {
+                <p class="d-loading"><i class="bi bi-hourglass-split"></i> Loading details...</p>
+              } @else if (detailError) {
+                <p class="d-loading">
+                  Could not load details.
+                  <button type="button" class="d-retry" (click)="retryDetail()">Retry</button>
+                </p>
+                @if (detailErrMsg) {
+                  <p class="d-loading">
+                    <small>{{ detailErrMsg }}</small>
+                  </p>
+                }
+              } @else {
+                <p>{{ detail?.intro || g.description || g.title }}</p>
+              }
+            </div>
+
+            <!-- Funding -->
+            <div class="d-sec">
+              <h4>Funding</h4>
+              <dl>
+                <div>
+                  <dt>Grant Range</dt>
+                  <dd>{{ detail?.amount ?? g.amount }}</dd>
+                </div>
+                <div>
+                  <dt>Grant Type</dt>
+                  <dd>{{ detail?.type ?? g.type ?? 'Grant' }}</dd>
+                </div>
+                @if (detail?.duration) {
+                  <div>
+                    <dt>Duration</dt>
+                    <dd>{{ detail?.duration }}</dd>
+                  </div>
+                }
+              </dl>
+            </div>
+
+            <!-- Donor -->
+            <div class="d-sec">
+              <h4>Donor</h4>
+              <dl>
+                <div>
+                  <dt>Donor Name</dt>
+                  <dd>{{ detail?.donor || g.donor }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Dates -->
+            <div class="d-sec">
+              <h4>Dates</h4>
+              <dl>
+                <div>
+                  <dt>Deadline</dt>
+                  <dd class="warn">
+                    @if (isOngoing()) {
+                      Ongoing
+                    } @else {
+                      {{ deadlineOf(g) | date: 'MMM d, y' }}
+                    }
+                  </dd>
+                </div>
+                <div>
+                  <dt>Post Date</dt>
+                  <dd>{{ detail?.posted || g.posted | date: 'MMM d, y' }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Eligibility -->
+            @if (detail?.eligibility?.length) {
+              <div class="d-sec">
+                <h4>Eligibility</h4>
+                <ul>
+                  @for (e of detail!.eligibility; track $index) {
+                    <li>{{ e }}</li>
+                  }
+                </ul>
+              </div>
+            } @else if (detail?.contentHtml) {
+              <div class="d-sec">
+                <h4>About this Grant</h4>
+                <div class="d-content" [innerHTML]="detail!.contentHtml"></div>
+              </div>
+            }
+
+            <!-- Actions (hamesha neeche, sticky) -->
+            <div class="d-actions">
+              <app-buttons (click)="onView(g)">View Full Details →</app-buttons>
+              @if (detail?.linkUrl) {
+                <app-buttons variant="outline" icon="bi-box-arrow-up-right" (click)="onApply()">
+                  Official Website
+                </app-buttons>
+              }
+            </div>
+          </aside>
+        }
+      </div>
     }
-  }
+  </div>
+
+  <!-- ============ SHARED PIECES ============ -->
+  <!-- Loading / error / empty -->
+  <ng-template #status>
+    @if (loading) {
+      <div class="no-result">
+        <i class="bi bi-hourglass-split"></i>
+        <span>Loading grants...</span>
+      </div>
+    } @else if (error) {
+      <div class="no-result">
+        <i class="bi bi-exclamation-circle"></i>
+        <span>{{ error }}</span>
+      </div>
+    } @else {
+      <div class="no-result">
+        <i class="bi bi-calendar-x"></i>
+        <span>No grants closing on this day.</span>
+      </div>
+    }
+  </ng-template>
+
+  <!-- Pagination (server-side) -->
+  <ng-template #pager>
+    <app-pagination
+      [totalItems]="totalItems"
+      [pageSize]="pageSize"
+      [currentPage]="currentPage"
+      (pageChange)="onPageChange($event)"
+      (pageSizeChange)="onPageSizeChange($event)"
+    ></app-pagination>
+  </ng-template>
 </div>

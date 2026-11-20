@@ -10,34 +10,36 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { DOCUMENT, DatePipe, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription, finalize } from 'rxjs';
 
-import { Article, ArticleCategory, GrantCardData } from '../../../datatype';
+import { ArticleAuthor, ArticleDetailItem, ArticleRecent } from '../../../datatype';
 import {
-  ARTICLE_CATEGORIES,
   ARTICLE_DETAIL_TEXT,
   ARTICLE_ROUTE_DETAIL,
   ARTICLE_ROUTE_LIST,
   ARTICLE_ROUTE_SEARCH,
-  MOCK_ARTICLES,
-  MOCK_GRANTS,
 } from '../../core/mock-data';
+import { Api } from '../../core/api';
+import { NotiPopupService, NotiType } from '../../core/notipopup';
 
 interface TocItem {
-  id: string;
+  index: number; // tocEls me kaunsa number
   label: string;
 }
 
 @Component({
   selector: 'app-article-detail',
-  imports: [DatePipe, RouterLink],
+  imports: [RouterLink],
   templateUrl: './article-detail.html',
   styleUrl: './article-detail.scss',
 })
 export class ArticleDetail implements OnInit {
   constructor(
+    private api: Api,
+    private noti: NotiPopupService,
     private route: ActivatedRoute,
     private router: Router,
     private destroyRef: DestroyRef,
@@ -49,111 +51,218 @@ export class ArticleDetail implements OnInit {
   readonly listRoute = ARTICLE_ROUTE_LIST;
   readonly searchRoute = ARTICLE_ROUTE_SEARCH;
 
+  // Read time: 200 words / minute (baad me yahin se badal lena)
+  private readonly WORDS_PER_MIN = 200;
+  private readonly RECENT_COUNT = 5;
+
+  // TOC: headings / bold lines na mile to lambe paragraphs se banao (false karo to box chhup jayega)
+  private readonly TOC_FROM_PARAGRAPHS = true;
+  private readonly TOC_MAX_PARAGRAPHS = 6;
+
   bodyEl = viewChild<ElementRef<HTMLElement>>('body');
 
-  // Baad me Api se aayega: this.api.getArticles() / this.api.getArticle(id)
-  all = signal<Article[]>(MOCK_ARTICLES);
-  article = signal<Article | null>(null);
-  grants = signal<GrantCardData[]>([]);
-  loading = signal(true);
-  checks = signal<boolean[]>([]);
-  progress = signal(0); // reading progress bar (0-100)
-  activeId = signal('');
-  toast = signal('');
-  favIds = signal<number[]>([]); // abhi sirf is page me; My Favorites se jodna alag step hai
-  private toastTimer: any;
+  // API se aane wala data
+  article = signal<ArticleDetailItem | null>(null);
+  author = signal<ArticleAuthor | null>(null);
+  recent = signal<ArticleRecent[]>([]);
+  bodyHtml = signal(''); // article.text (links theek karke)
+  toc = signal<TocItem[]>([]);
+  readMinutes = signal(1);
 
-  private catMap = new Map(ARTICLE_CATEGORIES.map((c) => [c.key, c]));
+  loading = signal(true);
+  progress = signal(0); // reading progress bar (0-100)
+  activeIdx = signal(-1);
+  coverOk = signal(true);
+  avatarOk = signal(true);
+
+  // Favorite
+  isFav = signal(false);
+  private bookmarkId = signal('');
+  private favBusy = false;
+
+  // TOC ke har item ka asli element (scroll ke liye)
+  private tocEls: HTMLElement[] = [];
+  private loadSub?: Subscription;
 
   // SSR par window / document nahi hota, isliye browser check
   private get isBrowser(): boolean {
     return isPlatformBrowser(this.platformId);
   }
 
-  category = computed<ArticleCategory | null>(() => {
-    const a = this.article();
-    return a ? (this.catMap.get(a.category) as ArticleCategory) : null;
-  });
-
-  vars = computed((): Record<string, string> => {
-    const c = this.category();
-    if (!c) return {};
-    return { '--c': c.color, '--t': c.tint, '--g1': c.from, '--g2': c.to };
-  });
-
   initials = computed(() =>
-    (this.article()?.author.name ?? '')
+    (this.author()?.name ?? '')
       .split(' ')
+      .filter(Boolean)
       .map((x) => x[0])
-      .join(''),
+      .slice(0, 2)
+      .join('')
+      .toUpperCase(),
   );
 
-  // Newest se oldest tak ("More to read" ke liye)
-  ordered = computed(() =>
-    [...this.all()].sort((a, b) => b.publishedOn.localeCompare(a.publishedOn)),
-  );
-
-  // "More to read": pehle same category, phir baaki (latest first), total 3
-  related = computed(() => {
-    const a = this.article();
-    if (!a) return [];
-    return this.ordered()
-      .filter((x) => x.id !== a.id)
-      .sort((x, y) => Number(y.category === a.category) - Number(x.category === a.category))
-      .slice(0, 3);
+  // Bio "<p>-</p>" jaisi ho to dikhani nahi
+  authorBio = computed(() => {
+    const bio = this.plain(this.author()?.bio ?? '');
+    return bio.length > 2 ? bio : '';
   });
-
-  // Right side "In this article" list
-  toc = computed<TocItem[]>(() => {
-    const a = this.article();
-    if (!a) return [];
-    const items: TocItem[] = a.body.sections.map((s, i) => ({ id: 'ad-s' + i, label: s.heading }));
-    if (this.grants().length) items.push({ id: 'ad-grants', label: this.text.grantsTitle });
-    items.push({ id: 'ad-ck', label: this.text.checklistTitle });
-    return items;
-  });
-
-  checkedCount = computed(() => this.checks().filter(Boolean).length);
-  readyText = computed(() => {
-    const total = this.checks().length;
-    return this.checkedCount() === total && total > 0
-      ? this.text.allReady
-      : this.text.readyText
-          .replace('{n}', String(this.checkedCount()))
-          .replace('{total}', String(total));
-  });
-
-  isFav = computed(() => this.favIds().includes(this.article()?.id ?? -1));
 
   ngOnInit(): void {
     // URL ka :id badalte hi (More to read) article dobara load hota hai
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
-      this.load(Number(p.get('id')));
+      this.load(p.get('id') ?? '');
     });
   }
 
-  private load(id: number): void {
-    const a = this.all().find((x) => x.id === id) ?? null;
-    this.article.set(a);
-    this.loading.set(false);
-    if (!a) {
-      this.grants.set([]);
+  // TODO: memberId login wali cookie se decrypt karke lagana
+  private memberId(): string {
+    return 'q4kvSpcHhvH7Ldy5EfUsZA||';
+  }
+
+  // Notification (NotiPopupService). Service ka method naam alag ho to sirf yahin badalna.
+  private notify(type: NotiType, title: string, message = ''): void {
+    this.noti.show(type, title, message);
+  }
+
+  /* ---------- API ---------- */
+  private load(slug: string): void {
+    this.loadSub?.unsubscribe(); // purani request cancel
+    this.loading.set(true);
+    this.article.set(null);
+    this.toc.set([]);
+    this.tocEls = [];
+    this.coverOk.set(true);
+    this.avatarOk.set(true);
+
+    if (!slug) {
+      this.fail();
       return;
     }
 
-    this.checks.set(a.body.checklist.map(() => false));
+    this.loadSub = this.api
+      .getArticle(slug, this.memberId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          const a = res?.status === 1 ? res.article : null;
+          if (!a) {
+            this.fail();
+            return;
+          }
 
-    // "Grants worth a look": 3 grants (Baad me Api se aayega)
-    this.grants.set([0, 1, 2].map((k) => MOCK_GRANTS[(a.id * 3 + k) % MOCK_GRANTS.length]));
+          this.article.set(a);
+          this.author.set(res.author ?? null);
+          this.recent.set((res.recentArticles ?? []).slice(0, this.RECENT_COUNT));
+          this.bodyHtml.set(this.prepare(a.text ?? ''));
+          this.readMinutes.set(this.readTime(a.text ?? ''));
+          this.isFav.set(!!res.isFavorite);
+          this.bookmarkId.set(res.favorite?.id ?? '');
+          this.activeIdx.set(-1);
+          this.loading.set(false);
 
-    this.activeId.set('ad-s0');
-    this.doc.title = a.title + ' – GrantsforUS';
+          this.doc.title = a.title + ' – GrantsforUS';
 
-    // Neeche ka kaam sirf browser me
-    if (this.isBrowser) {
-      this.doc.defaultView?.scrollTo(0, 0);
-      setTimeout(() => this.onScroll());
+          // Neeche ka kaam sirf browser me, page render hone ke baad
+          if (this.isBrowser) {
+            this.doc.defaultView?.scrollTo(0, 0);
+            setTimeout(() => {
+              this.buildToc();
+              this.onScroll();
+            });
+          }
+        },
+        error: () => this.fail(),
+      });
+  }
+
+  private fail(): void {
+    this.article.set(null);
+    this.loading.set(false);
+  }
+
+  /* ---------- article HTML ready karna ---------- */
+  // Links naye tab me kholna (download attribute hatana, Angular use strip karta hai)
+  private prepare(raw: string): string {
+    return raw.replace(/<a\s+([^>]*)>/gi, (_m, attrs: string) => {
+      let clean = attrs;
+      for (const name of ['download', 'target', 'rel']) {
+        clean = clean.replace(
+          new RegExp(`(^|\\s)${name}(\\s*=\\s*("[^"]*"|'[^']*'))?(?=\\s|$)`, 'gi'),
+          '$1',
+        );
+      }
+      return `<a target="_blank" rel="noopener noreferrer" ${clean.trim()}>`;
+    });
+  }
+
+  // HTML se plain text
+  private plain(html: string): string {
+    return html
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private readTime(html: string): number {
+    const words = this.plain(html).split(' ').filter(Boolean).length;
+    return Math.max(1, Math.ceil(words / this.WORDS_PER_MIN));
+  }
+
+  /* ---------- TOC ("In this article") ---------- */
+  // Render hue article se banta hai: 1) h2-h4  2) poori bold line wale paragraphs  3) lambe paragraphs
+  private buildToc(): void {
+    const root = this.bodyEl()?.nativeElement.querySelector<HTMLElement>('.ad-html');
+    if (!root) return;
+
+    const clean = (s: string | null) =>
+      (s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+
+    const headings = Array.from(root.querySelectorAll<HTMLElement>('h2, h3, h4')).filter(
+      (el) => clean(el.textContent).length > 0,
+    );
+
+    const paras = Array.from(root.querySelectorAll<HTMLElement>('p'));
+
+    const boldLines = paras.filter((p) => {
+      const only = p.children.length === 1 ? p.children[0] : null;
+      const text = clean(p.textContent);
+      return (
+        !!only &&
+        (only.tagName === 'STRONG' || only.tagName === 'B') &&
+        clean(only.textContent) === text &&
+        text.length >= 3 &&
+        text.length <= 90
+      );
+    });
+
+    const tiers: HTMLElement[][] = [headings, boldLines];
+    if (this.TOC_FROM_PARAGRAPHS) {
+      tiers.push(
+        paras.filter((p) => clean(p.textContent).length >= 40).slice(0, this.TOC_MAX_PARAGRAPHS),
+      );
     }
+
+    const pick = tiers.find((t) => t.length >= 2) ?? headings;
+
+    this.tocEls = pick;
+    this.toc.set(
+      pick.map((el, index) => ({
+        index,
+        label: this.shorten(clean(el.textContent), el.tagName === 'P' && pick !== boldLines),
+      })),
+    );
+    this.activeIdx.set(pick.length ? 0 : -1);
+  }
+
+  // Paragraph se label banana ho to shuru ke 6 shabd
+  private shorten(text: string, cut: boolean): string {
+    if (!cut) return text;
+    const words = text.split(' ');
+    return words.length > 6 ? words.slice(0, 6).join(' ') + '…' : text;
   }
 
   /* ---------- reading progress + TOC highlight ---------- */
@@ -168,45 +277,103 @@ export class ArticleDetail implements OnInit {
     const total = r.height - win.innerHeight * 0.5;
     this.progress.set(Math.max(0, Math.min(1, (-r.top + 80) / Math.max(total, 1))) * 100);
 
-    let on = this.toc()[0]?.id ?? '';
-    for (const t of this.toc()) {
-      const el = this.doc.getElementById(t.id);
-      if (el && el.getBoundingClientRect().top <= 140) on = t.id;
-    }
-    this.activeId.set(on);
+    let on = this.tocEls.length ? 0 : -1;
+    this.tocEls.forEach((el, i) => {
+      if (el.getBoundingClientRect().top <= 140) on = i;
+    });
+    this.activeIdx.set(on);
   }
 
-  goToSection(id: string, event: Event): void {
+  goToSection(index: number, event: Event): void {
     event.preventDefault();
     if (!this.isBrowser) return;
     const reduce = this.doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.doc
-      .getElementById(id)
-      ?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    this.tocEls[index]?.scrollIntoView({
+      behavior: reduce ? 'auto' : 'smooth',
+      block: 'start',
+    });
   }
 
   /* ---------- actions ---------- */
-  openArticle(a: Article | null): void {
-    if (a) this.router.navigate([ARTICLE_ROUTE_DETAIL, a.id]);
-  }
-
-  toggleCheck(index: number, checked: boolean): void {
-    this.checks.update((arr) => arr.map((v, i) => (i === index ? checked : v)));
+  // recentArticles ka url seedha slug hota hai, list wala "article/fa/slug" hota hai; dono chalte hain
+  openArticle(url: string): void {
+    const slug = url.split('/').filter(Boolean).pop();
+    if (slug) this.router.navigate([ARTICLE_ROUTE_DETAIL, slug]);
   }
 
   toggleFav(): void {
-    const id = this.article()?.id;
-    if (id == null) return;
-    this.favIds.update((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+    const a = this.article();
+    if (!a || this.favBusy) return;
+
+    // REMOVE
+    if (this.isFav()) {
+      const id = this.bookmarkId();
+      if (!id) {
+        this.notify('error', 'Could not remove', 'Please refresh the page and try again.');
+        return;
+      }
+      this.isFav.set(false);
+      this.favBusy = true;
+      this.api
+        .removeArticleBookmark({ id })
+        .pipe(finalize(() => (this.favBusy = false)))
+        .subscribe({
+          next: (res) => {
+            if (this.article()?.id !== a.id) return; // user dusre article par chala gaya
+            if (res?.status === 1) {
+              this.bookmarkId.set('');
+              this.notify('info', 'Removed', res.message ?? '');
+            } else {
+              this.isFav.set(true);
+              this.notify('error', 'Something went wrong', 'Please try again.');
+            }
+          },
+          error: () => {
+            if (this.article()?.id !== a.id) return;
+            this.isFav.set(true);
+            this.notify('error', 'Something went wrong', 'Please try again.');
+          },
+        });
+      return;
+    }
+
+    // ADD
+    this.isFav.set(true);
+    this.favBusy = true;
+    this.api
+      .addArticleBookmark({
+        memberId: this.memberId(),
+        recordId: a.id,
+        recordType: 'Article',
+        timestamp: this.today(),
+      })
+      .pipe(finalize(() => (this.favBusy = false)))
+      .subscribe({
+        next: (res) => {
+          if (this.article()?.id !== a.id) return;
+          if (res?.status === 1) {
+            this.bookmarkId.set(res.bookmark?.id ?? '');
+            this.notify('success', 'Saved', res.message ?? '');
+          } else {
+            this.isFav.set(false);
+            this.notify('error', 'Something went wrong', 'Please try again.');
+          }
+        },
+        error: () => {
+          if (this.article()?.id !== a.id) return;
+          this.isFav.set(false);
+          this.notify('error', 'Something went wrong', 'Please try again.');
+        },
+      });
   }
 
   async copyLink(): Promise<void> {
     if (!this.isBrowser) return;
     try {
       await navigator.clipboard.writeText(this.doc.location.href);
-      this.showToast(this.text.linkCopied);
+      this.notify('success', 'Link copied');
     } catch {
-      this.showToast(this.text.copyFailed);
+      this.notify('error', 'Copy failed', 'Please copy the link from the address bar.');
     }
   }
 
@@ -214,13 +381,11 @@ export class ArticleDetail implements OnInit {
     if (this.isBrowser) this.doc.defaultView?.print();
   }
 
-  private showToast(msg: string): void {
-    this.toast.set(msg);
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toast.set(''), 2200);
-  }
-
-  catOf(a: Article): ArticleCategory {
-    return this.catMap.get(a.category) as ArticleCategory;
+  // "2026-11-19"
+  private today(): string {
+    const d = new Date();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
   }
 }

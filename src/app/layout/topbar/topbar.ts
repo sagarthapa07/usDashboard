@@ -37,6 +37,7 @@ export class Topbar implements OnInit {
   @Output() menuToggle = new EventEmitter<void>();
   @Output() signOut = new EventEmitter<void>(); // parent me logout handle karna ho to
 
+
   /* =====================================================
      DATA: mock-data.ts se (baad me API se aayega)
      ===================================================== */

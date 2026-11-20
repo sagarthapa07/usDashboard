@@ -78,7 +78,12 @@
       </button>
 
       @for (a of mainAreas; track a) {
-        <button type="button" class="pill" [class.sel]="singleSelected() === a" (click)="pickPill(a)">
+        <button
+          type="button"
+          class="pill"
+          [class.sel]="singleSelected() === a"
+          (click)="pickPill(a)"
+        >
           {{ a }}
         </button>
       }
@@ -110,9 +115,9 @@
 
   <!-- ===== Count ===== -->
   <p class="rc" #countEl aria-live="polite">
-    @if (filtered().length) {
-      Showing {{ paged().length }} of {{ filtered().length }}
-      {{ filtered().length === 1 ? text.countSingular : text.countPlural }}
+    @if (!loading() && filtered().length) {
+      Showing {{ filtered().length }} of {{ totalItems() }}
+      {{ totalItems() === 1 ? text.countSingular : text.countPlural }}
     }
   </p>
 
@@ -123,11 +128,24 @@
     } @else {
       @for (b of paged(); track b.id) {
         <li class="spc">
-          <a class="spc-cv" href="#" tabindex="-1" [attr.aria-label]="text.viewBtn + ': ' + b.title" (click)="$event.preventDefault(); viewEbook(b)">
+          <a
+            class="spc-cv"
+            href="#"
+            tabindex="-1"
+            [attr.aria-label]="text.viewBtn + ': ' + b.title"
+            (click)="$event.preventDefault(); viewEbook(b)"
+          >
             @if (b.coverImg) {
-              <div class="bk3 im"><img [src]="b.coverImg" [alt]="'Cover of ' + b.title" loading="lazy" /></div>
+              <div class="bk3 im">
+                <img [src]="b.coverImg" [alt]="'Cover of ' + b.title" loading="lazy" />
+              </div>
             } @else {
-              <div class="bk3" [style.--c]="b.colorFrom" [style.--c2]="b.colorTo" aria-hidden="true">
+              <div
+                class="bk3"
+                [style.--c]="b.colorFrom"
+                [style.--c2]="b.colorTo"
+                aria-hidden="true"
+              >
                 <i class="k1"></i>
                 <div class="bk3-f">
                   <span class="bk3-t">{{ text.coverTag }}</span>
@@ -148,15 +166,21 @@
           <div class="spc-b">
             <h2 (click)="viewEbook(b)">{{ b.title }}</h2>
 
+            <!-- Tags abhi hide (mock area hai). API ki category chahiye to: {{ b.apiCategory }}
             <div class="spc-tg">
-              <span [style.background]="tagColor(b.area).bg" [style.color]="tagColor(b.area).text">{{ b.area }}</span>
-              <span class="b">{{ b.subArea }}</span>
-            </div>
+              <span>{{ b.apiCategory }}</span>
+            </div> -->
 
             <ul class="spc-m">
-              <li><i class="bi bi-file-earmark-text"></i>{{ text.pdfLabel }} <i class="dot">·</i> {{ b.fileSize }}</li>
+              <li>
+                <i class="bi bi-file-earmark-text"></i>{{ text.pdfLabel }} <i class="dot">·</i>
+                {{ b.fileSize }}
+              </li>
               <li><i class="bi bi-list-ul"></i>{{ b.pages }} {{ text.pagesLabel }}</li>
-              <li><i class="bi bi-calendar3"></i>{{ text.updatedLabel }} {{ b.updatedOn | date: 'MMM dd, yyyy' }}</li>
+              <li>
+                <i class="bi bi-calendar3"></i>{{ text.updatedLabel }}
+                {{ b.updatedOn | date: 'MMM dd, yyyy' }}
+              </li>
             </ul>
 
             <a class="spc-v" href="#" (click)="$event.preventDefault(); viewEbook(b)">
@@ -178,9 +202,9 @@
     }
   </ul>
 
-  <!-- ===== Pagination (niche) ===== -->
+  <!-- ===== Pagination (server-side) ===== -->
   <app-pagination
-    [totalItems]="filtered().length"
+    [totalItems]="totalItems()"
     [pageSize]="pageSize()"
     [currentPage]="currentPage()"
     (pageChange)="onPageChange($event)"

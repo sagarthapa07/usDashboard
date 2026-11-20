@@ -1,11 +1,16 @@
-import { Component, HostListener } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { ChangeDetectorRef, Component, HostListener, PLATFORM_ID, inject } from '@angular/core';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { GrantDetail, RelatedGrant } from '../../../datatype';
-import { getGrantDetail, hasGrantDetail } from '../../core/mock-data';
+import { Api } from '../../core/api';
 
 type RailKey = 'state' | 'thematic';
+
+// Page ka data: GrantDetail + API ka original HTML content
+interface GrantDetailVM extends GrantDetail {
+  contentHtml: string;
+}
 
 @Component({
   selector: 'app-grant-details',
@@ -14,10 +19,18 @@ type RailKey = 'state' | 'thematic';
   styleUrl: './grant-details.scss',
 })
 export class GrantDetails {
+  private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+
+  // TODO: logged-in user se lena
+  private readonly memberId = 139118;
+
   /* =====================================================
      DATA
      ===================================================== */
-  detail: GrantDetail | null = null;
+  detail: GrantDetailVM | null = null;
+  loading = true;
+  errorMsg = '';
+  private slug = '';
 
   // Hero ke andar rang-birangi bars (image na ho tab)
   bars = [
@@ -43,18 +56,163 @@ export class GrantDetails {
   constructor(
     private route: ActivatedRoute,
     private router: Router,
+    private api: Api,
+    private cdr: ChangeDetectorRef,
   ) {
     this.updatePerPage();
 
-    // URL ka id badalte hi (related grant par click) data bhi badlo
+    // URL ka slug badalte hi data dobara load karo
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((p) => {
-      this.detail = getGrantDetail(p.get('id') ?? '');
+      this.slug = p.get('id') ?? '';
       this.page = { state: 0, thematic: 0 };
       this.copied = false;
       this.saved = false;
 
       if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+      this.load();
     });
+  }
+
+  /* =====================================================
+     DETAIL API
+     ===================================================== */
+  load(): void {
+    if (!this.isBrowser) return;
+
+    const slug = this.slug;
+    this.detail = null;
+    this.errorMsg = '';
+
+    if (!slug) {
+      this.loading = false;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    // Latest / Upcoming / Deadline-free page se detail pehle aa chuki ho to
+    // API mat chalao, seedha dikha do (loading nahi dikhegi)
+    const cached = this.api.peekGrantDetail(slug);
+    if (cached) {
+      try {
+        this.detail = this.mapDetail(cached, slug);
+      } catch (e) {
+        console.error('Grant detail map error:', e, cached);
+        this.detail = null;
+      }
+      this.loading = false;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.loading = true;
+    this.cdr.markForCheck();
+
+    this.api
+      .getUsGrantDetail({ friendlyURL: slug, memberId: this.memberId, referenceId: 0 })
+      .subscribe({
+        next: (res: any) => {
+          if (slug !== this.slug) return; // beech me dusri grant khul gayi
+
+          try {
+            this.detail = this.mapDetail(res, slug);
+          } catch (e) {
+            console.error('Grant detail map error:', e, res);
+            this.detail = null;
+          }
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Grant detail API error:', err);
+          if (slug !== this.slug) return;
+          this.detail = null;
+          this.errorMsg = `HTTP ${err?.status ?? ''} ${err?.message ?? ''}`;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private mapDetail(res: any, slug: string): GrantDetailVM | null {
+    const r = res?.result ?? (res?.grantTitle ? res : null);
+    if (!r) return null;
+
+    const contentHtml: string = r.grantContent ?? '';
+    const intro = (r.shortIntro ?? '').trim() || this.stripHtml(contentHtml).slice(0, 300);
+
+    // Focus areas (duplicate hata ke)
+    const focusAreas = [
+      ...new Set(
+        (r.grantFocusAreas ?? [])
+          .map((f: any) => (f.subIssueName || f.issueName || '').trim())
+          .filter(Boolean) as string[],
+      ),
+    ];
+
+    // Counties
+    const counties = [
+      ...new Set(
+        (r.grantCounties ?? [])
+          .map((c: any) => (c.countyName || c.name || '').trim())
+          .filter(Boolean) as string[],
+      ),
+    ];
+
+    // States: pehle grantStates array, nahi to statestring
+    let states: string[] = (r.grantStates ?? []).map((s: any) => s.stateName).filter(Boolean);
+    if (!states.length) {
+      states = (r.statestring ?? '')
+        .split(']-[')
+        .map((s: string) => s.replace(/[\[\]]/g, '').trim())
+        .filter(Boolean);
+    }
+    if ((r.stcttype ?? '').toUpperCase().includes('ALL STATES') || states.length >= 50) {
+      states = ['All States'];
+    }
+
+    const duration = /not mentioned/i.test(r.grantDuration ?? '')
+      ? 'Not mentioned'
+      : r.grantDuration || 'Not mentioned';
+
+    return {
+      id: String(r.grantIndex ?? slug),
+      title: (r.grantTitle ?? '').trim(),
+      shortTitle: (r.grantTitle ?? '').trim(),
+      intro,
+      image: r.grantLogoImage ?? '',
+      posted: this.toIso(r.postDate ?? ''),
+      deadline: r.onGoingGrants === 1 ? '' : this.toIso(r.deadLineDate ?? ''),
+      grantSize: r.grantSize || 'Not Available',
+      duration,
+      donor: (r.donorAgency ?? '').trim(),
+      category: r.grantType || 'Grant',
+      overview: [],
+      focusAreas,
+      counties,
+      states,
+      websiteUrl: r.linkUrl ?? '',
+      relatedState: [], // TODO: related API aane par
+      relatedThematic: [], // TODO: related API aane par
+      contentHtml,
+    };
+  }
+
+  private stripHtml(html: string): string {
+    return html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // "November 13, 2026" -> "2026-11-13"
+  private toIso(text: string): string {
+    const d = new Date(`${text} 12:00:00`);
+    if (isNaN(d.getTime())) return '';
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
   }
 
   /* =====================================================
@@ -103,14 +261,9 @@ export class GrantDetails {
     this.page[key] = i;
   }
 
-  // Related card par click: agar uski detail hai to wahan jao
+  // Related card par click (abhi related list khali hai, API aane par kaam karega)
   openRelated(r: RelatedGrant): void {
-    const id = String(r.id);
-    if (hasGrantDetail(id)) {
-      this.router.navigate(['/grant', id]);
-    } else {
-      console.log('Related grant (API aane par khulega):', r); // TODO: API
-    }
+    this.router.navigate(['/grant', String(r.id)]);
   }
 
   /* =====================================================
@@ -119,7 +272,7 @@ export class GrantDetails {
   visitWebsite(): void {
     const url = this.detail?.websiteUrl;
     if (!url) {
-      console.log('Official website link nahi hai'); // TODO: API se aayega
+      console.log('Official website link nahi hai');
       return;
     }
     window.open(url, '_blank', 'noopener');

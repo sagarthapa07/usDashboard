@@ -1,192 +1,192 @@
-import { Component, ElementRef, computed, signal } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { Component, ElementRef, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 
+import { CourseApiItem, CourseListItem } from '../../../datatype';
 import {
-  Course,
-  CourseCategory,
-  CourseCategoryKey,
-  CourseFilterKey,
-  CourseSortKey,
-} from '../../../datatype';
-import {
-  COURSE_CATEGORIES,
   COURSE_DEFAULT_PAGE_SIZE,
-  COURSE_PAGE_SIZES,
   COURSE_PAGE_TEXT,
   COURSE_QUICK_MINUTES,
   COURSE_ROUTE_DETAIL,
-  COURSE_SORT_OPTIONS,
-  COURSE_STATS,
-  MOCK_COURSES,
   getInitials,
-  getSavedCourseIds,
-  setSavedCourseIds,
 } from '../../core/mock-data';
+import { Api } from '../../core/api';
 import { Pagination } from '../../shared/pagination/pagination';
 
 @Component({
   selector: 'app-courses',
-  imports: [NgTemplateOutlet, Pagination],
+  imports: [Pagination],
   templateUrl: './courses.html',
   styleUrl: './courses.scss',
 })
-export class Courses {
+export class Courses implements OnInit, OnDestroy {
   constructor(
+    private api: Api,
     private router: Router,
     private host: ElementRef<HTMLElement>,
-  ) {}
+  ) {
+    // Search: user ruk jaye (400ms) tab hi API chalegi
+    this.searchSub = this.search$.pipe(debounceTime(400), distinctUntilChanged()).subscribe(() => {
+      this.page.set(1);
+      this.load();
+    });
+  }
 
-  // Text / config (sab mock-data.ts se)
+  // Text / config (mock-data.ts se)
   readonly text = COURSE_PAGE_TEXT;
-  readonly categories = COURSE_CATEGORIES;
-  readonly sortOptions = COURSE_SORT_OPTIONS;
-  readonly pageSizes = COURSE_PAGE_SIZES;
-
-  // Baad me Api se aayega: this.api.getCourses()
-  readonly courses = signal<Course[]>(MOCK_COURSES.map((c) => ({ ...c })));
-  readonly loading = signal(false);
+  readonly errorText = 'Could not load courses.';
+  readonly retryText = 'Retry';
+  readonly initials = getInitials; // trainer avatar ke liye ("Gopal Kumar Jain" => "GJ")
 
   // Page ki state
-  readonly category = signal<CourseFilterKey>('all');
+  readonly items = signal<CourseListItem[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal(false);
   readonly query = signal('');
-  readonly sort = signal<CourseSortKey>('recommended');
+  readonly activeQuery = signal(''); // jis search text ka result abhi dikh raha hai
   readonly page = signal(1);
   readonly pageSize = signal(COURSE_DEFAULT_PAGE_SIZE);
+  readonly total = signal(0); // total courses ka andaza
 
-  // Saved (bookmark) courses
-  readonly saved = signal<number[]>(getSavedCourseIds());
+  // Image toot jaye to gradient + icon dikhao
+  readonly brokenImgs = signal<string[]>([]);
 
-  private readonly catMap = new Map<CourseFilterKey, CourseCategory>(
-    COURSE_CATEGORIES.map((c) => [c.key, c]),
-  );
+  private search$ = new Subject<string>();
+  private searchSub: Subscription;
+  private loadSub?: Subscription;
 
-  // Hero ke stats ("32 Courses", "2 Trainers", "30 Hours")
-  readonly statCards = computed(() => {
-    const list = this.courses();
-    const trainers = new Set(list.map((c) => c.trainer.name)).size;
-    const hours = Math.floor(list.reduce((sum, c) => sum + c.minutes, 0) / 60);
-    return COURSE_STATS.map((s) => ({
-      ...s,
-      title: s.title
-        .replace('{count}', String(list.length))
-        .replace('{trainers}', String(trainers))
-        .replace('{hours}', String(hours)),
-    }));
+  readonly totalCount = computed(() => this.total());
+  readonly shownCount = computed(() => this.items().length);
+  readonly noResults = computed(() => this.items().length === 0);
+
+  // Sabse kam minutes wala course (sirf page 1 par, bina search ke)
+  readonly featured = computed(() => {
+    if (this.page() !== 1 || this.activeQuery()) return null;
+    const list = this.items().filter((c) => c.minutes > 0);
+    if (list.length < 2) return null;
+    return list.reduce((a, b) => (b.minutes < a.minutes ? b : a));
   });
 
-  // "Quickest to finish" card: sabse chhota course (filter ka asar nahi padta)
-  readonly featuredCourse = computed(() => {
-    const list = this.courses();
-    return list.length ? list.reduce((p, c) => (c.minutes < p.minutes ? c : p), list[0]) : null;
-  });
+  ngOnInit(): void {
+    this.load();
+  }
 
-  // Search + topic chip + sort
-  readonly filtered = computed(() => {
-    const cat = this.category();
-    const q = this.query().trim().toLowerCase();
+  ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
+    this.searchSub.unsubscribe();
+  }
 
-    const list = this.courses().filter((c) => {
-      if (cat !== 'all' && c.category !== cat) return false;
-      if (!q) return true;
-      const hay = (c.title + ' ' + c.trainer.name + ' ' + this.getCat(c.category).label).toLowerCase();
-      return hay.includes(q);
-    });
+  /* ---------- API ---------- */
+  load(): void {
+    this.loadSub?.unsubscribe(); // purani request cancel
+    this.loading.set(true);
+    this.error.set(false);
 
-    return list.sort((a, b) => {
-      switch (this.sort()) {
-        case 'shortest':
-          return a.minutes - b.minutes;
-        case 'longest':
-          return b.minutes - a.minutes;
-        case 'az':
-          return a.title.localeCompare(b.title);
-        default:
-          return a.id - b.id;
-      }
-    });
-  });
+    const q = this.query().trim();
+    const size = this.pageSize();
+    const p = this.page();
 
-  readonly totalPages = computed(() =>
-    Math.max(1, Math.ceil(this.filtered().length / this.pageSize())),
-  );
-  readonly currentPage = computed(() => Math.min(this.page(), this.totalPages()));
-  readonly pageItems = computed(() => {
-    const start = (this.currentPage() - 1) * this.pageSize();
-    return this.filtered().slice(start, start + this.pageSize());
-  });
-  readonly noResults = computed(() => this.filtered().length === 0);
+    this.loadSub = this.api
+      .getCourses({
+        ...this.baseInfo(),
+        pageIndex: p,
+        pageSize: size,
+        searchText: q,
+      })
+      .subscribe({
+        next: (res) => {
+          if (res?.status !== 1) {
+            this.fail();
+            return;
+          }
+          const list = (res.courses ?? []).map((c) => this.toCard(c));
+          const pages = Math.max(1, res.pageCount ?? 1);
 
-  // "Showing 1–8 of 32 courses"
-  readonly rangeFrom = computed(() => (this.currentPage() - 1) * this.pageSize() + 1);
-  readonly rangeTo = computed(() => this.rangeFrom() + this.pageItems().length - 1);
+          this.items.set(list);
+          this.activeQuery.set(q);
+          // Server sirf pageCount deta hai: last page par exact, baaki me pageCount x size
+          this.total.set(p >= pages ? (pages - 1) * size + list.length : pages * size);
+          this.loading.set(false);
+        },
+        error: () => this.fail(),
+      });
+  }
+
+  private fail(): void {
+    this.items.set([]);
+    this.total.set(0);
+    this.error.set(true);
+    this.loading.set(false);
+  }
+
+  // Har request ka common data (static, baad me cookie se aayega)
+  private baseInfo() {
+    return {
+      userIp: '115.247.76.82',
+      memberId: 'q4kvSpcHhvH7Ldy5EfUsZA||',
+      platform: 'NEW',
+      viewType: 'GLOBAL',
+    };
+  }
+
+  /* ---------- mapping ---------- */
+  private toCard(c: CourseApiItem): CourseListItem {
+    const slug = c.landingUrl.split('/').filter(Boolean).pop() ?? c.landingUrl;
+    const minutes = Number(c.studyTime) || Number(c.videoTime) || 0;
+    return {
+      id: c.id,
+      slug,
+      title: this.clean(c.title),
+      summary: this.clean(c.intro),
+      image: c.image,
+      trainer: c.trainer,
+      minutes,
+      quick: minutes > 0 && minutes <= COURSE_QUICK_MINUTES,
+      variant: this.hash(c.id) % 3,
+    };
+  }
+
+  // API ke title me kabhi double space / tab aa jaata hai
+  private clean(s: string | null): string {
+    return (s ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  private hash(s: string): number {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return Math.abs(h);
+  }
 
   /* ---------- helpers (template me use hote hain) ---------- */
-  getCat(key: CourseCategoryKey): CourseCategory {
-    return this.catMap.get(key) as CourseCategory;
+  isBroken(id: string): boolean {
+    return this.brokenImgs().includes(id);
   }
 
-  // Card ka colour theme (CSS variables)
-  vars(c: CourseCategory): Record<string, string> {
-    return { '--c': c.color, '--t': c.tint, '--g1': c.from, '--g2': c.to };
-  }
-
-  summaryOf(c: Course): string {
-    return c.summary || this.getCat(c.category).blurb;
-  }
-
-  isQuick(c: Course): boolean {
-    return c.minutes <= COURSE_QUICK_MINUTES;
-  }
-
-  initials(name: string): string {
-    return getInitials(name);
-  }
-
-  trainerColor(c: Course): string {
-    return c.trainer.color ?? this.getCat(c.category).color;
-  }
-
-  isSaved(c: Course): boolean {
-    return this.saved().includes(c.id);
+  onImgError(id: string): void {
+    this.brokenImgs.update((l) => (l.includes(id) ? l : [...l, id]));
   }
 
   /* ---------- filter actions ---------- */
-  setCategory(key: CourseFilterKey): void {
-    this.category.set(key);
-    this.page.set(1);
-  }
-
   onSearch(value: string): void {
-    this.query.set(value);
-    this.page.set(1);
-  }
-
-  onSort(value: string): void {
-    this.sort.set(value as CourseSortKey);
-    this.page.set(1);
+    this.query.set(value); // input me turant dikhe
+    this.search$.next(value.trim()); // API debounce ke baad
   }
 
   // shared <app-pagination> se aate hain
   goTo(p: number): void {
     this.page.set(p);
+    this.load();
     this.host.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSize(size: number): void {
     this.pageSize.set(size);
     this.page.set(1);
+    this.load();
   }
 
   /* ---------- actions ---------- */
-  toggleSave(c: Course, event: Event): void {
-    event.stopPropagation(); // card open na ho
-    const next = this.isSaved(c) ? this.saved().filter((id) => id !== c.id) : [...this.saved(), c.id];
-    this.saved.set(next);
-    setSavedCourseIds(next);
-  }
-
-  open(c: Course): void {
-    this.router.navigate([COURSE_ROUTE_DETAIL, c.id]);
+  open(c: CourseListItem): void {
+    this.router.navigate([COURSE_ROUTE_DETAIL, c.slug]);
   }
 }

@@ -1,6 +1,11 @@
 <nav class="nav" [class.collapsed]="isCollapsed" [class.open]="isOpen">
   <div class="nav-in">
 
+    <!-- Mobile close button (sirf mobile/tablet par dikhta hai) -->
+    <button type="button" class="close-btn" aria-label="Close menu" (click)="onClose()">
+      <i class="bi bi-x-lg"></i>
+    </button>
+
     <!-- Brand / Logo -->
     <div class="brand" (click)="setActive('dash')">
       <div class="logo">{{ brand.logo }}</div>

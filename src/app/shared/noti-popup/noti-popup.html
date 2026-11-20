@@ -1,0 +1,21 @@
+<div class="noti-wrap" aria-live="polite">
+  @for (n of noti.items(); track n.id) {
+    <div class="noti" [class]="'noti ' + n.type" [attr.role]="n.type === 'error' ? 'alert' : 'status'">
+      <span class="n-icon"><i class="bi" [class]="icons[n.type]"></i></span>
+
+      <div class="n-body">
+        <b class="n-title">{{ n.title }}</b>
+        <span class="n-msg">{{ n.message }}</span>
+      </div>
+
+      <button
+        type="button"
+        class="n-close"
+        aria-label="Close notification"
+        (click)="noti.dismiss(n.id)"
+      >
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+  }
+</div>

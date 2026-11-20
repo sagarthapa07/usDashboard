@@ -15,6 +15,7 @@
           "options": {
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
+            "allowedCommonJsDependencies": ["crypto-js"],
             "assets": [
               {
                 "glob": "**/*",
@@ -26,6 +27,7 @@
                 "output": "/pdfjs"
               }
             ],
+
             "styles": [
               "node_modules/bootstrap/dist/css/bootstrap.min.css",
               "node_modules/bootstrap-icons/font/bootstrap-icons.css",
@@ -74,7 +76,10 @@
               "buildTarget": "dashboard:build:development"
             }
           },
-          "defaultConfiguration": "development"
+          "defaultConfiguration": "development",
+          "options": {
+            "port":3000
+          }
         },
         "extract-i18n": {
           "builder": "@angular/build:extract-i18n"

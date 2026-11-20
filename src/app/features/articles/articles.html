@@ -1,52 +1,41 @@
 <!-- Thumbnail (gradient + icon, ya cover image) -->
 <ng-template #thumb let-a let-pill="pill">
-  <div class="kh-th" [class]="'kh-th v' + (a.id % 3)">
-    @if (a.coverImg) {
-      <img class="cover" [src]="a.coverImg" alt="" />
+  <div class="kh-th" [class]="'kh-th v' + a.variant">
+    @if (a.coverImg && !isBroken(a.id)) {
+      <img class="cover" [src]="a.coverImg" alt="" loading="lazy" (error)="onImgError(a.id)" />
     } @else {
-      <i class="bi ic" [class]="getCat(a.category).icon"></i>
+      <i class="bi ic" [class]="a.theme.icon"></i>
     }
-    @if (pill) {
-      <span class="kh-pill">{{ getCat(a.category).label }}</span>
-      <button
-        type="button"
-        class="fv-h"
-        [class.on]="isFav(a.id)"
-        [attr.aria-pressed]="isFav(a.id)"
-        [attr.aria-label]="text.favAria"
-        [title]="text.favAria"
-        (click)="toggleFav(a.id, $event)"
-      >
-        <i class="bi" [class]="isFav(a.id) ? 'bi-heart-fill' : 'bi-heart'"></i>
-      </button>
-    }
+    <!-- @if (pill) {
+        <span class="kh-pill">{{ pillLabel }}</span>
+        <button
+          type="button"
+          class="fv-h"
+          [class.on]="isFav(a.id)"
+          [attr.aria-pressed]="isFav(a.id)"
+          [attr.aria-label]="text.favAria"
+          [title]="text.favAria"
+          (click)="toggleFav(a, $event)"
+        >
+          <i class="bi" [class]="isFav(a.id) ? 'bi-heart-fill' : 'bi-heart'"></i>
+        </button>
+      } -->
   </div>
 </ng-template>
 
 <!-- Date + read time -->
 <ng-template #meta let-a>
-  <span><i class="bi bi-calendar3"></i>{{ a.publishedOn | date: 'longDate' }}</span>
+  <span><i class="bi bi-calendar3"></i>{{ a.posted }}</span>
   <span><i class="bi bi-clock"></i>{{ a.readMinutes }} {{ text.minRead }}</span>
 </ng-template>
 
 <div class="lib-in">
-  <!-- ===== Hero: title + stats + chips + search ===== -->
+  <!-- ===== Hero: title + search ===== -->
   <section class="kh-hero">
     <div class="kh-top">
       <div class="kh-txt">
         <h1>{{ text.title }}</h1>
         <p>{{ text.subtitle }}</p>
-        <div class="kh-st">
-          @for (s of statCards(); track s.sub) {
-            <div [style]="{ '--c': s.color, '--b': s.tint }">
-              <span class="ico"><i class="bi" [class]="s.icon"></i></span>
-              <span>
-                <b>{{ s.title }}</b>
-                <small>{{ s.sub }}</small>
-              </span>
-            </div>
-          }
-        </div>
       </div>
 
       <div class="art" aria-hidden="true">
@@ -59,20 +48,6 @@
     </div>
 
     <div class="kh-bar">
-      <div class="kh-ch" role="group" [attr.aria-label]="text.title">
-        @for (c of categories; track c.key) {
-          <button
-            type="button"
-            [class.on]="category() === c.key"
-            [attr.aria-pressed]="category() === c.key"
-            [style]="{ '--c': c.color, '--t': c.tint }"
-            (click)="setCategory(c.key)"
-          >
-            <i class="bi" [class]="c.icon"></i>{{ c.label }}
-          </button>
-        }
-      </div>
-
       <div class="kh-s">
         <i class="bi bi-search"></i>
         <input
@@ -89,16 +64,27 @@
 
   @if (loading()) {
     <div class="kh-e">{{ text.loading }}</div>
+  } @else if (error()) {
+    <div class="kh-e">
+      {{ errorText }}
+      <button type="button" class="kh-retry" (click)="load()">{{ retryText }}</button>
+    </div>
   } @else {
     <!-- ===== Featured (1 bada + 2 chhote) ===== -->
     @if (showFeatured()) {
       @let big = featured()[0];
       <div class="kh-ft">
-        <button type="button" class="kh-big" [style]="vars(getCat(big.category))" (click)="open(big)">
-          <div class="bg"><i class="bi" [class]="getCat(big.category).icon"></i></div>
+        <button type="button" class="kh-big" (click)="open(big)">
+          <div class="bg">
+            @if (big.coverImg && !isBroken(big.id)) {
+              <img [src]="big.coverImg" alt="" (error)="onImgError(big.id)" />
+            } @else {
+              <i class="bi" [class]="big.theme.icon"></i>
+            }
+          </div>
           <span class="kh-tag">{{ text.featuredTag }}</span>
           <h2>{{ big.title }}</h2>
-          <p>{{ summaryOf(big) }}</p>
+          <p>{{ big.summary }}</p>
           <div class="kh-mt">
             <ng-container *ngTemplateOutlet="meta; context: { $implicit: big }"></ng-container>
             <span class="go"><i class="bi bi-arrow-right"></i></span>
@@ -107,12 +93,14 @@
 
         <div class="kh-side">
           @for (a of featured().slice(1); track a.id) {
-            <button type="button" class="kh-row" [style]="vars(getCat(a.category))" (click)="open(a)">
-              <ng-container *ngTemplateOutlet="thumb; context: { $implicit: a, pill: false }"></ng-container>
+            <button type="button" class="kh-row" (click)="open(a)">
+              <ng-container
+                *ngTemplateOutlet="thumb; context: { $implicit: a, pill: false }"
+              ></ng-container>
               <div class="kh-bd">
-                <span class="kh-pill">{{ getCat(a.category).label }}</span>
+                <span class="kh-pill">{{ pillLabel }}</span>
                 <h3>{{ a.title }}</h3>
-                <p>{{ summaryOf(a) }}</p>
+                <p>{{ a.summary }}</p>
                 <div class="kh-ft2">
                   <ng-container *ngTemplateOutlet="meta; context: { $implicit: a }"></ng-container>
                   <span class="kh-ar"><i class="bi bi-arrow-right"></i></span>
@@ -129,15 +117,10 @@
       <div>
         <h2>{{ text.listTitle }}</h2>
         <small aria-live="polite">
-          {{ text.showingLabel }} {{ shownCount() }} {{ text.ofLabel }} {{ filtered().length }}
-          {{ filtered().length === 1 ? text.countSingular : text.countPlural }}
+          {{ text.showingLabel }} {{ shownCount() }} {{ text.ofLabel }} {{ totalCount() }}
+          {{ totalCount() === 1 ? text.countSingular : text.countPlural }}
         </small>
       </div>
-      <select [attr.aria-label]="text.sortLabel" (change)="onSort($any($event.target).value)">
-        @for (o of sortOptions; track o.key) {
-          <option [value]="o.key" [selected]="sort() === o.key">{{ o.label }}</option>
-        }
-      </select>
     </div>
 
     <!-- ===== Grid ===== -->
@@ -145,19 +128,20 @@
       @if (noResults()) {
         <div class="kh-e">{{ text.emptyText }}</div>
       } @else {
-        @for (a of pageItems(); track a.id) {
+        @for (a of rest(); track a.id) {
           <article
             class="kh-c"
             tabindex="0"
             role="link"
-            [style]="vars(getCat(a.category))"
             (click)="open(a)"
             (keydown.enter)="open(a)"
           >
-            <ng-container *ngTemplateOutlet="thumb; context: { $implicit: a, pill: true }"></ng-container>
+            <ng-container
+              *ngTemplateOutlet="thumb; context: { $implicit: a, pill: true }"
+            ></ng-container>
             <div class="kh-bd">
               <h3>{{ a.title }}</h3>
-              <p>{{ summaryOf(a) }}</p>
+              <p>{{ a.summary }}</p>
               <div class="kh-ft2">
                 <ng-container *ngTemplateOutlet="meta; context: { $implicit: a }"></ng-container>
                 <span class="kh-ar"><i class="bi bi-arrow-right"></i></span>
@@ -169,12 +153,14 @@
     </div>
 
     <!-- ===== Pagination (shared) ===== -->
-    <app-pagination
-      [totalItems]="rest().length"
-      [pageSize]="pageSize()"
-      [currentPage]="currentPage()"
-      (pageChange)="goTo($event)"
-      (pageSizeChange)="onPageSize($event)"
-    ></app-pagination>
+    @if (!noResults()) {
+      <app-pagination
+        [totalItems]="pagerTotal()"
+        [pageSize]="pageSize()"
+        [currentPage]="page()"
+        (pageChange)="goTo($event)"
+        (pageSizeChange)="onPageSize($event)"
+      ></app-pagination>
+    }
   }
 </div>

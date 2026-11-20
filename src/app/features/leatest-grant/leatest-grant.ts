@@ -1,16 +1,36 @@
-import { ChangeDetectorRef, Component, OnInit, PLATFORM_ID, inject } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  PLATFORM_ID,
+  inject,
+  isDevMode,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import {
   DropdownItem,
   GrantCardData,
-  LatestGrantApiItem,
+  GrantDetailView,
   SortKey,
   SortOption,
 } from '../../../datatype';
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
+import {
+  daysBetween,
+  friendlyUrl,
+  mapDetail,
+  mapGrantToCard,
+  todayStr,
+} from '../../core/grant-utils';
+import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Buttons } from '../../shared/buttons/buttons';
@@ -24,26 +44,6 @@ interface LatestFilter {
   to: string;
 }
 
-// Side panel me jo dikhana hai (API response se normalize hoke aata hai)
-interface GrantDetailView {
-  title: string;
-  image: string;
-  intro: string;
-  contentHtml: string;
-  amount: string;
-  type: string;
-  duration: string;
-  donor: string;
-  focus: string;
-  locationLabel: string;
-  locationFull: string;
-  posted: string; // ISO
-  deadline: string; // ISO ('' = ongoing)
-  ongoing: boolean;
-  linkUrl: string;
-  eligibility: string[];
-}
-
 @Component({
   selector: 'app-leatest-grant',
   imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
@@ -54,30 +54,48 @@ export class LeatestGrant implements OnInit {
   constructor(
     private router: Router,
     private api: Api,
+    private auth: Auth,
     private cdr: ChangeDetectorRef,
+    private noti: NotiPopupService,
   ) {}
 
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private destroyRef = inject(DestroyRef);
 
-  // TODO: logged-in user se lena
-  private readonly memberId = 139118;
+  // TODO: user ka IP kahin se lena
   private readonly userIp = '115.247.76.82';
-  private readonly memberKey = 'q4kvSpcHhvH7Ldy5EfUsZA||';
 
-  private readonly tones = [
-    'blue', 'red', 'indigo', 'gold', 'pink',
-    'slate', 'green', 'purple', 'teal', 'orange',
-  ];
+  // Cookie se (login ke time save hua): numeric id -> detail + bookmark API.
+  // Decrypt har change detection me na ho, isliye ngOnInit me ek baar field me rakhte hain.
+  private memberId = 0;
+
+  // Cookie se: encrypted key -> list API
+  private get memberKey(): string {
+    return this.auth.getMemberKey();
+  }
 
   sortOptions: SortOption[] = LATEST_SORT_OPTIONS;
 
-  // List
+  // US ki aaj ki date (field hai, loadGrants me refresh hoti hai)
+  today: string = todayStr();
+
+  /* =====================================================
+     LIST STATE
+     ===================================================== */
   cards: GrantCardData[] = [];
+  // cards ka sorted copy (template isi ko use karta hai). Sort ek baar hota hai,
+  // har change detection me nahi.
+  pagedCards: GrantCardData[] = [];
   totalItems = 0;
   loading = false;
   error = '';
 
-  // Filters
+  // Purani list request cancel karne ke liye
+  private listSub?: Subscription;
+
+  /* =====================================================
+     FILTERS
+     ===================================================== */
   draft: LatestFilter = { state: [], area: [], from: '', to: '' };
   applied: LatestFilter = { state: [], area: [], from: '', to: '' };
   sortKey: SortKey = 'newest';
@@ -85,19 +103,35 @@ export class LeatestGrant implements OnInit {
   pageSize = 10;
   filtersOpen = false;
 
-  // Selection + detail
+  /* =====================================================
+     SELECTION + DETAIL
+     ===================================================== */
   selectedId: number | string | null = null;
   detailOpen = false;
   detail: GrantDetailView | null = null;
   detailLoading = false;
   detailError = false;
-  detailErrMsg = '';
+  detailErrMsg = ''; // sirf dev build me bharta hai (isDevMode), production me khali
   private detailCache = new Map<number | string, GrantDetailView>();
-
   private listScroll = 0;
+
+  /* =====================================================
+     SAVE / REMOVE (BOOKMARK) STATE
+     ===================================================== */
+  // Jin grants ki save/remove request abhi chal rahi hai (double click na ho)
+  private saving = new Set<number | string>();
+
+  // grant id -> favoriteId. Remove isi se hota hai.
+  // Detail API (pehle se saved) ya AddBookmark (is session me save) dono se bharta hai.
+  private favoriteIds = new Map<number | string, number>();
+
+  // Server se pata chali favorite state (id -> true/false).
+  // Page / filter badalne par bhi yaad rehti hai, taaki dobara API call na ho.
+  private favKnown = new Map<number | string, boolean>();
 
   ngOnInit(): void {
     if (this.isBrowser) {
+      this.memberId = this.auth.getMemberId();
       this.loadGrants();
     }
   }
@@ -106,12 +140,16 @@ export class LeatestGrant implements OnInit {
      LIST API
      ===================================================== */
   loadGrants(): void {
+    // Purani request cancel (page / filter jaldi badalne par purana response overwrite na kare)
+    this.listSub?.unsubscribe();
+
     const f = this.applied;
+    this.today = todayStr();
     this.loading = true;
     this.error = '';
     this.cdr.markForCheck();
 
-    this.api
+    this.listSub = this.api
       .getLatestGrants({
         pageIndex: this.currentPage,
         pageSize: this.pageSize,
@@ -119,69 +157,64 @@ export class LeatestGrant implements OnInit {
         memberId: this.memberKey,
         platform: 'NEW',
         viewType: 'LOCAL',
-        countries: f.state.map((s) => s.id),
-        issues: f.area.map((a) => a.id),
+        // API ko poora { id, name } object chahiye, sirf id nahi
+        countries: f.state.map((s) => ({ id: s.id, name: s.name })),
+        issues: f.area.map((a) => ({ id: a.id, name: a.name })),
         fromDate: f.from || null,
         toDate: f.to || null,
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.cards = (res.grants ?? []).map((g) => this.mapGrant(g));
-          this.totalItems = res.pageCount * this.pageSize;
+          // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
+          this.cards = (res.grants ?? []).map((g) => {
+            const card = mapGrantToCard(g);
+            card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
+            return card;
+          });
+          this.sortCards();
+
+          // Total: API real total deti ho to wahi lo (field naam apne response se confirm karo),
+          // warna purana approximate (pageCount * pageSize).
+          const raw = res as any;
+          const apiTotal = Number(raw?.totalCount ?? raw?.totalRecords ?? raw?.totalItems);
+          this.totalItems =
+            Number.isFinite(apiTotal) && apiTotal > 0
+              ? apiTotal
+              : (res.pageCount ?? 0) * this.pageSize;
+
           this.loading = false;
 
-          // Naye page par pehli grant select + uski detail load
+          // Naye page par pehli grant select
           this.selectedId = this.pagedCards[0]?.id ?? null;
           this.detail = null;
-          this.loadDetail(this.selected);
+          this.detailOpen = false;
+
+          // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
+          // to bekaar API call mat karo.
+          if (!this.isMobile) {
+            this.loadDetail(this.selected);
+          }
           this.cdr.markForCheck();
         },
         error: (err) => {
           console.error('List API error:', err);
           this.cards = [];
+          this.pagedCards = [];
           this.totalItems = 0;
           this.selectedId = null;
           this.detail = null;
-          this.error = 'Grants load nahi ho paye. Dubara try karo.';
+          this.detailOpen = false;
+          this.error = 'Could not load grants. Please try again.';
           this.loading = false;
           this.cdr.markForCheck();
         },
       });
   }
 
-  private toType(category: string): GrantCardData['type'] {
-    const known = ['Grant', 'Program', 'Fellowship', 'Scholarship'] as const;
-    return known.find((k) => k.toLowerCase() === category.trim().toLowerCase()) ?? 'Grant';
-  }
-
-  private mapGrant(g: LatestGrantApiItem): GrantCardData {
-    return {
-      id: g.id,
-      title: g.title.trim(),
-      donor: g.donorAgency.trim(),
-      amount: g.grantSize,
-      type: this.toType(g.category),
-      category: g.category,
-      state: this.stateFromTitle(g.title),
-      posted: this.toIso(g.posted),
-      deadline: this.toIso(g.deadline),
-      image: g.image,
-      url: g.url,
-      isNew: this.isToday(g.posted),
-      isFav: false,
-      icon: 'bi-geo-alt',
-      tone: this.tones[Number(g.id) % this.tones.length],
-    };
-  }
-
   /* =====================================================
      DETAIL API
      ===================================================== */
-  // "/opportunity/us-op/Some-Title" -> "Some-Title"
-  private friendlyUrl(url?: string): string {
-    return (url ?? '').split('?')[0].split('/').filter(Boolean).pop() ?? '';
-  }
-
   loadDetail(g: GrantCardData | null): void {
     if (!g || !this.isBrowser) return;
 
@@ -194,187 +227,245 @@ export class LeatestGrant implements OnInit {
       return;
     }
 
-    const friendlyURL = this.friendlyUrl(g.url);
-    if (!friendlyURL) {
+    const slug = friendlyUrl(g.url);
+    if (!slug) {
       console.warn('Detail: friendlyURL empty, g.url =', g.url);
       this.detail = null;
       this.detailLoading = false;
       this.detailError = true;
+      this.detailErrMsg = this.dbg('friendlyURL empty');
       this.cdr.markForCheck();
       return;
     }
 
-    const payload = { friendlyURL, memberId: this.memberId, referenceId: 0 };
-
     this.detail = null;
     this.detailLoading = true;
     this.detailError = false;
+    this.detailErrMsg = '';
     this.cdr.markForCheck();
 
-    this.detailErrMsg = '';
+    this.api
+      .getUsGrantDetail({ friendlyURL: slug, memberId: this.memberId, referenceId: 0 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res: any) => {
+          // Favorite state hamesha apply karo (user ne grant badal li ho tab bhi sahi rahe)
+          this.applyFavFromDetail(g, res);
 
-    this.api.getUsGrantDetail(payload).subscribe({
-      next: (res: any) => {
-        // Beech me user ne dusri grant select kar li to ye response ignore
-        if (this.selected?.id !== g.id) return;
-
-        console.log('Detail response:', res);
-
-        try {
-          const wrapped = res?.result ? res : res?.grantTitle ? { result: res } : res;
-          const view = this.mapDetail(wrapped);
-          if (view) {
-            this.detailCache.set(g.id, view);
-            this.detail = view;
-            this.detailError = false;
-            this.detailErrMsg = '';
-          } else {
-            this.detailError = true;
-            this.detailErrMsg = 'result missing: keys = ' + Object.keys(res ?? {}).join(', ');
+          // Beech me user ne dusri grant select kar li to ye response ignore
+          if (this.selected?.id !== g.id) {
+            this.cdr.markForCheck();
+            return;
           }
-        } catch (e: any) {
-          console.error('mapDetail crashed:', e);
+
+          try {
+            const wrapped = res?.result ? res : res?.grantTitle ? { result: res } : res;
+            const view = mapDetail(wrapped);
+            if (view) {
+              this.detailCache.set(g.id, view);
+              this.detail = view;
+              this.detailError = false;
+            } else {
+              this.detailError = true;
+              this.detailErrMsg = this.dbg(
+                'result missing: keys = ' + Object.keys(res ?? {}).join(', '),
+              );
+            }
+          } catch (e: any) {
+            console.error('mapDetail crashed:', e);
+            this.detailError = true;
+            this.detailErrMsg = this.dbg('mapDetail crash: ' + (e?.message ?? e));
+          }
+
+          this.detailLoading = false;
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Detail API error:', err);
+          if (this.selected?.id !== g.id) return;
           this.detailError = true;
-          this.detailErrMsg = 'mapDetail crash: ' + (e?.message ?? e);
-        }
-
-        this.detailLoading = false;
-        this.cdr.markForCheck();
-      },
-      error: (err) => {
-        console.error('Detail API error:', err);
-        if (this.selected?.id !== g.id) return;
-        this.detailError = true;
-        this.detailErrMsg = `HTTP ${err?.status} ${err?.message ?? ''}`;
-        this.detailLoading = false;
-        this.cdr.markForCheck();
-      },
-    });
+          this.detailErrMsg = this.dbg(`HTTP ${err?.status} ${err?.message ?? ''}`);
+          this.detailLoading = false;
+          this.cdr.markForCheck();
+        },
+      });
   }
 
-  private mapDetail(res: any): GrantDetailView | null {
-    const r = res?.result;
-    if (!r) return null;
-
-    // Pehle grantStates (array) se, nahi to purani statestring se
-    const stateNames: string[] = (r.grantStates ?? []).map((s: any) => s.stateName).filter(Boolean);
-    const cityNames: string[] = (r.grantCities ?? []).map((c: any) => c.cityName).filter(Boolean);
-    const fromString = this.parseStates(r.statestring, r.stcttype);
-
-    let locationLabel = fromString.label;
-    let locationFull = fromString.full;
-    if (stateNames.length) {
-      const head = stateNames.slice(0, 3).join(', ');
-      const more = stateNames.length > 3 ? ` +${stateNames.length - 3} more` : '';
-      locationLabel = head + more;
-      locationFull = [...cityNames, ...stateNames].join(', ');
-    }
-
-    const contentHtml: string = r.grantContent ?? '';
-    const intro = (r.shortIntro ?? '').trim() || this.stripHtml(contentHtml).slice(0, 300);
-
-    return {
-      title: (r.grantTitle ?? '').trim(),
-      image: r.grantLogoImage ?? '',
-      intro,
-      contentHtml,
-      amount: r.grantSize || 'Not Available',
-      type: r.grantType || 'Grant',
-      duration: /not mentioned/i.test(r.grantDuration ?? '') ? '' : (r.grantDuration ?? ''),
-      donor: (r.donorAgency ?? '').trim(),
-      focus: (r.urlData?.metaKeywords ?? '').trim(),
-      locationLabel,
-      locationFull,
-      posted: this.toIso(r.postDate ?? ''),
-      deadline: r.onGoingGrants === 1 ? '' : this.toIso(r.deadLineDate ?? ''),
-      ongoing: r.onGoingGrants === 1,
-      linkUrl: r.linkUrl ?? '',
-      eligibility: this.extractEligibility(contentHtml),
-    };
+  retryDetail(): void {
+    this.loadDetail(this.selected);
   }
 
-  // "[Alabama]-[Alaska]..." -> label ("All States" / "Texas, Ohio +3 more")
-  private parseStates(stateString?: string, type?: string): { label: string; full: string } {
-    const list = (stateString ?? '')
-      .split(']-[')
-      .map((s) => s.replace(/[\[\]]/g, '').trim())
-      .filter(Boolean);
-
-    if ((type ?? '').toUpperCase().includes('ALL STATES') || list.length >= 50) {
-      return { label: 'All States', full: list.join(', ') };
-    }
-    if (!list.length) return { label: 'USA', full: '' };
-
-    const head = list.slice(0, 3).join(', ');
-    const more = list.length > 3 ? ` +${list.length - 3} more` : '';
-    return { label: head + more, full: list.join(', ') };
-  }
-
-  private stripHtml(html: string): string {
-    return html
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  // grantContent me "Requirements" / "Eligibility" heading ke neeche ki lines nikalna
-  private extractEligibility(html: string): string[] {
-    if (!html) return [];
-
-    const blocks = [...html.matchAll(/<(p|li|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi)]
-      .map((m) => ({ tag: m[1].toLowerCase(), raw: m[2], text: this.stripHtml(m[2]) }))
-      .filter((b) => b.text);
-
-    const isHeading = (b: { tag: string; raw: string }) =>
-      /^h[1-6]$/.test(b.tag) || /^\s*<(strong|b)\b[^>]*>[\s\S]*<\/(strong|b)>\s*$/i.test(b.raw);
-
-    const start = blocks.findIndex(
-      (b) => isHeading(b) && /(eligib|requirement|who can apply|who may apply)/i.test(b.text),
-    );
-    if (start < 0) return [];
-
-    const out: string[] = [];
-    for (let i = start + 1; i < blocks.length; i++) {
-      if (isHeading(blocks[i])) break;
-      if (/^(for more (information|details)|visit|click here)/i.test(blocks[i].text)) continue;
-      out.push(blocks[i].text);
-    }
-    return out;
+  // Debug text sirf dev build me user ko dikhta hai
+  private dbg(msg: string): string {
+    return isDevMode() ? msg : '';
   }
 
   /* =====================================================
-     HELPERS
+     FAVORITE SYNC (detail API ke "isFavorite" se)
      ===================================================== */
-  // "November 13, 2026" -> "2026-11-13"
-  private toIso(text: string): string {
-    const d = new Date(`${text} 12:00:00`);
-    if (isNaN(d.getTime())) return '';
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}-${mm}-${dd}`;
+  // Save button tab tak kaam nahi karta jab tak server se state pata na ho.
+  // Logged-out user (memberId nahi) ke liye state kabhi aayegi hi nahi, to usse block nahi karte.
+  isFavKnown(g: GrantCardData): boolean {
+    return !this.memberId || this.favKnown.has(g.id);
   }
 
-  private isToday(text: string): boolean {
-    return this.toIso(text) === this.today;
+  // Detail API response se isFavorite (+ favoriteId) card par apply karo
+  private applyFavFromDetail(g: GrantCardData, raw: any): void {
+    // Save/remove chal raha hai: optimistic UI ko mat chhedo
+    if (this.saving.has(g.id)) return;
+
+    // Local state (save/remove ya pehle ka response) kisi purane response se zyada bharosemand hai.
+    const known = this.favKnown.get(g.id);
+    if (known !== undefined) {
+      g.isFav = known;
+      return;
+    }
+
+    const r = raw?.result ?? raw;
+    if (!r || typeof r.isFavorite !== 'boolean') return;
+
+    g.isFav = r.isFavorite;
+    this.favKnown.set(g.id, r.isFavorite);
+
+    // ⚠️ favoriteId ka field naam apne real response ke hisaab se confirm karo
+    const favId = Number(r.favoriteId ?? r.bookmarkId ?? 0);
+    if (r.isFavorite && favId) this.favoriteIds.set(g.id, favId);
+    if (!r.isFavorite) this.favoriteIds.delete(g.id);
   }
 
-  private stateFromTitle(title: string): string {
-    const m = title.match(/\(([^)]+)\)\s*$/) ?? title.match(/\s(?:in|-)\s+([A-Z][A-Za-z ]+)$/);
-    return m ? m[1].trim() : 'USA';
+  /* =====================================================
+     SAVE / REMOVE (BOOKMARK) API
+     ===================================================== */
+  // Details panel ka Save button
+  toggleSave(g: GrantCardData): void {
+    this.toggleBookmark(g);
   }
 
-  // Local date (UTC se din ek idhar-udhar na ho)
-  private get today(): string {
-    const d = new Date();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}-${mm}-${dd}`;
+  // Saved hai to remove, nahi to save
+  private toggleBookmark(g: GrantCardData): void {
+    if (this.saving.has(g.id)) return; // request chal rahi hai
+
+    // Server se state pata nahi: already-saved grant dobara save na ho jaye
+    if (!this.isFavKnown(g)) {
+      this.noti.info('Please wait, checking saved status...');
+      return;
+    }
+
+    if (g.isFav) {
+      this.removeGrant(g);
+    } else {
+      this.saveGrant(g);
+    }
   }
 
-  get pagedCards(): GrantCardData[] {
-    return [...this.cards].sort((a, b) => {
+  private saveGrant(g: GrantCardData): void {
+    const memberId = this.memberId;
+    if (!memberId) {
+      this.showToast('Please log in to save grants.', true);
+      return;
+    }
+
+    this.saving.add(g.id);
+    g.isFav = true; // turant UI me saved dikhao
+    this.cdr.markForCheck();
+
+    this.api
+      .addBookmark({
+        memberId,
+        bookmarkId: 0,
+        referenceId: Number(g.id),
+        recordType: 'Funding opportunity',
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.saving.delete(g.id);
+
+          // Success sirf successCode se maano. favoriteId optional hai:
+          // server ne save kar liya ho to UI wapas na palte.
+          if (res?.successCode === 1) {
+            const favId = res.result?.favoriteId;
+            if (favId) this.favoriteIds.set(g.id, favId);
+            this.favKnown.set(g.id, true);
+            this.api.clearCache(); // details page par purana isFavorite na dikhe
+            this.showToast(res.message || 'Saved successfully');
+          } else {
+            g.isFav = false; // server ne mana kiya to wapas
+            this.showToast(res?.message || 'Could not save this grant. Please try again.', true);
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Bookmark add error:', err);
+          this.saving.delete(g.id);
+          g.isFav = false; // error aaya to wapas
+          this.showToast('Could not save this grant. Please try again.', true);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private removeGrant(g: GrantCardData): void {
+    const favoriteId = this.favoriteIds.get(g.id);
+    if (!favoriteId) {
+      // favoriteId pata nahi (detail response me nahi aaya), isliye remove nahi kar sakte
+      console.error('favoriteId missing for grant', g.id);
+      this.showToast('Could not remove this grant. Please refresh the page and try again.', true);
+      return;
+    }
+
+    this.saving.add(g.id);
+    g.isFav = false; // turant UI se hatao
+    this.cdr.markForCheck();
+
+    this.api
+      .removeBookmark({
+        bookmarkId: favoriteId,
+        referenceId: Number(g.id),
+        memberId: this.memberId,
+        recordType: 'Funding opportunity',
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.saving.delete(g.id);
+
+          if (res?.successCode === 1) {
+            this.favoriteIds.delete(g.id);
+            this.favKnown.set(g.id, false);
+            this.api.clearCache(); // details page par purana isFavorite na dikhe
+            this.showToast(res.message || 'Removed successfully');
+          } else {
+            g.isFav = true; // server ne mana kiya to wapas saved
+            this.showToast(res?.message || 'Could not remove this grant. Please try again.', true);
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Bookmark remove error:', err);
+          this.saving.delete(g.id);
+          g.isFav = true; // error aaya to wapas saved
+          this.showToast('Could not remove this grant. Please try again.', true);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai)
+  private showToast(msg: string, err = false): void {
+    if (err) {
+      this.noti.error(msg);
+    } else {
+      this.noti.success(msg);
+    }
+  }
+
+  /* =====================================================
+     SORT + SELECTION
+     ===================================================== */
+  // Sort sirf current page ke grants par. Data aane par aur sort badalne par ek baar chalta hai.
+  private sortCards(): void {
+    this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
         case 'deadline':
           return a.deadline.localeCompare(b.deadline);
@@ -396,6 +487,9 @@ export class LeatestGrant implements OnInit {
     return [f.state.length, f.area.length, f.from, f.to].filter(Boolean).length;
   }
 
+  /* =====================================================
+     DATE HELPERS
+     ===================================================== */
   // Detail ke hisaab se deadline (ongoing ho to '')
   deadlineOf(g: GrantCardData): string {
     return this.detail ? this.detail.deadline : g.deadline;
@@ -405,21 +499,20 @@ export class LeatestGrant implements OnInit {
     return !!this.detail?.ongoing;
   }
 
-  daysLeft(iso: string): number {
-    if (!iso) return 0;
-    const diff = new Date(iso).getTime() - new Date(this.today).getTime();
-    return Math.max(0, Math.round(diff / 86400000));
-  }
-
   isClosingSoon(g: GrantCardData): boolean {
-    return !this.isOngoing() && this.daysLeft(this.deadlineOf(g)) <= 10;
+    return !this.isOngoing() && daysBetween(this.deadlineOf(g) || this.today, this.today) <= 10;
   }
 
   /* =====================================================
-     MOBILE helpers
+     MOBILE helper
      ===================================================== */
+  // Mobile/tablet: sidebar wala hi breakpoint (1000px)
   private get isMobile(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches;
+    return (
+      this.isBrowser &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 1000px)').matches
+    );
   }
 
   toggleFilters(): void {
@@ -428,7 +521,9 @@ export class LeatestGrant implements OnInit {
 
   closeDetail(): void {
     this.detailOpen = false;
-    setTimeout(() => window.scrollTo({ top: this.listScroll }), 0);
+    if (this.isBrowser) {
+      setTimeout(() => window.scrollTo({ top: this.listScroll }), 0);
+    }
   }
 
   /* =====================================================
@@ -449,22 +544,26 @@ export class LeatestGrant implements OnInit {
   }
 
   onAdvanced(): void {
-    console.log('Advanced Search');
+    console.log('Advanced Search'); // TODO: advanced search page ka route
   }
 
   onSort(v: SortKey): void {
     this.sortKey = v;
+    this.sortCards();
   }
 
+  // Card click
   onSelect(g: GrantCardData): void {
+    // Mobile: preview/detail panel nahi, seedha full details page
+    if (this.isMobile) {
+      this.onView(g);
+      return;
+    }
+
+    // Desktop: pehle jaisa right side preview panel
     this.selectedId = g.id;
     this.detailOpen = true;
     this.loadDetail(g);
-
-    if (this.isMobile) {
-      this.listScroll = window.scrollY;
-      window.scrollTo({ top: 0 });
-    }
   }
 
   onPageChange(page: number): void {
@@ -478,12 +577,9 @@ export class LeatestGrant implements OnInit {
     this.loadGrants();
   }
 
-  toggleSave(g: GrantCardData): void {
-    g.isFav = !g.isFav;
-  }
-
+  // Full details page (same route jo "View Full Details" button use karta hai)
   onView(g: GrantCardData): void {
-    this.router.navigate(['/grant', g.id]);
+    this.router.navigate(['/grant', friendlyUrl(g.url) || g.id]);
   }
 
   onApply(): void {
@@ -492,7 +588,10 @@ export class LeatestGrant implements OnInit {
     }
   }
 
-  retryDetail(): void {
-    this.loadDetail(this.selected);
+  @HostListener('window:resize')
+  onResize(): void {
+    if (!this.isMobile && this.selected && !this.detail && !this.detailLoading) {
+      this.loadDetail(this.selected);
+    }
   }
 }

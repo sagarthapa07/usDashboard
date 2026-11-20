@@ -1,24 +1,22 @@
 @if (loading()) {
   <div class="cd-empty">{{ text.loading }}</div>
 } @else if (course(); as c) {
-  @let ct = cat()!;
-
   <!-- Reading progress bar -->
   <div class="cd-prog" aria-hidden="true">
-    <i [style.width.%]="readProgress()" [style]="themeVars()"></i>
+    <i [style.width.%]="readProgress()" [style]="themeVars"></i>
   </div>
 
-  <div class="cd-wrap" [style]="themeVars()">
+  <div class="cd-wrap" [style]="themeVars">
     <!-- =============== Hero =============== -->
     <header class="cd-hero">
-      <i class="bi cd-ico" [class]="ct.icon"></i>
+      <i class="bi bi-mortarboard cd-ico"></i>
 
       <a class="cd-back" [routerLink]="listRoute">
         <i class="bi bi-chevron-left"></i>{{ text.backBtn }}
       </a>
 
       <div class="cd-tags">
-        <span class="cd-pill">{{ ct.label }}</span>
+        <span class="cd-pill">{{ pillLabel }}</span>
         @if (isQuick(c)) {
           <span class="cd-st">{{ text.quickBadge }}</span>
         }
@@ -40,7 +38,7 @@
       <!-- =============== Main article =============== -->
       <article class="cd-card cd-art" id="cd-body">
         <h2 id="cd-s0" class="first">{{ text.introTitle }}</h2>
-        <p class="cd-lead">{{ c.summary || ct.blurb }}</p>
+        <p class="cd-lead">{{ c.summary }}</p>
 
         <div class="cd-facts">
           <div class="cd-fact">
@@ -58,14 +56,16 @@
         </div>
 
         <h2 id="cd-s1">{{ text.learnTitle }}</h2>
-        <div class="cd-key">
-          <h3>{{ text.learnLead }}</h3>
-          <ul>
-            @for (o of outcomes(); track $index) {
-              <li>{{ o }}</li>
-            }
-          </ul>
-        </div>
+        @if (outcomes().length) {
+          <div class="cd-key">
+            <h3>{{ text.learnLead }}</h3>
+            <ul>
+              @for (o of outcomes(); track $index) {
+                <li>{{ o }}</li>
+              }
+            </ul>
+          </div>
+        }
 
         <h2 id="cd-s2">{{ text.lessonsTitle }}</h2>
         <p class="cd-hint">{{ text.lessonsHint }}</p>
@@ -188,22 +188,22 @@
           </ul>
         </section>
 
-        <section class="cd-card cd-box">
-          <h3>{{ text.moreTitle }}</h3>
-          <div class="cd-rel">
-            @for (x of related(); track x.id) {
-              <button type="button" (click)="goTo(x)">
-                <span class="ico" [style.--rc]="catOf(x).color"
-                  ><i class="bi" [class]="catOf(x).icon"></i
-                ></span>
-                <span>
-                  <b>{{ x.title }}</b>
-                  <small>{{ catOf(x).label }}, {{ x.minutes }} {{ text.minUnit }}</small>
-                </span>
-              </button>
-            }
-          </div>
-        </section>
+        @if (related().length) {
+          <section class="cd-card cd-box">
+            <h3>{{ text.moreTitle }}</h3>
+            <div class="cd-rel">
+              @for (x of related(); track x.id) {
+                <button type="button" (click)="goTo(x)">
+                  <span class="ico"><i class="bi bi-mortarboard"></i></span>
+                  <span>
+                    <b>{{ x.title }}</b>
+                    <small>{{ x.trainer }}, {{ x.minutes }} {{ text.minUnit }}</small>
+                  </span>
+                </button>
+              }
+            </div>
+          </section>
+        }
       </aside>
     </div>
   </div>

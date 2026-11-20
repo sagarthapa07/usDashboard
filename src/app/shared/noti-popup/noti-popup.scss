@@ -1,0 +1,122 @@
+/* Right side, top par stack. Top offset badalna ho to global me --notiTop set karo. */
+.noti-wrap {
+  position: fixed;
+  top: var(--notiTop, calc(var(--topbarHeight) + 16px));
+  right: 16px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none; /* sirf popup clickable, peeche ka page nahi */
+}
+
+.noti {
+  --accent: var(--successClr);
+  --tint: var(--successBgClr);
+
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 14px 14px 16px;
+  background: color-mix(in srgb, var(--tint) 55%, var(--whiteClr));
+  border-left: 5px solid var(--accent);
+  border-radius: var(--radiusSm);
+  box-shadow: 0 8px 24px rgba(15, 31, 56, 0.18);
+  color: var(--textClr);
+  font-family: var(--fontFamily);
+  animation: noti-in 0.25s ease-out;
+
+  &.error {
+    --accent: var(--dangerClr);
+    --tint: var(--dangerBgClr);
+  }
+  &.warning {
+    --accent: var(--warningClr);
+    --tint: var(--warningBgClr);
+  }
+  &.info {
+    --accent: var(--primaryClr);
+    --tint: var(--primaryLightClr);
+  }
+}
+
+.n-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--whiteClr);
+  font-size: var(--subTitleFont);
+}
+
+.n-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: var(--lineHeight);
+}
+
+.n-title {
+  font-size: var(--detailFont);
+  font-weight: 700;
+  color: var(--textClr);
+}
+
+.n-msg {
+  font-size: var(--bodyFont);
+  color: var(--mutedClr);
+  overflow-wrap: anywhere;
+}
+
+.n-close {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mutedClr);
+  font-size: var(--smallFont);
+  border-radius: var(--radiusSm);
+
+  &:hover {
+    color: var(--textClr);
+    background: var(--glassHoverClr);
+  }
+}
+
+@keyframes noti-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 900px) {
+  .noti-wrap {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noti {
+    animation: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
@@ -23,6 +23,9 @@ export class Leftbar {
   /* ----- Parent (header component) se aayenge ----- */
   @Input() isCollapsed = false; // desktop: sidebar band hai ya nahi
   @Input() isOpen = false; // mobile: drawer khula hai ya nahi
+
+  /* ----- Parent ko batane ke liye: mobile me sidebar band karo ----- */
+  @Output() closeMenu = new EventEmitter<void>();
 
   /* =====================================================
      DATA: mock-data.ts se (baad me API se aayega)
@@ -79,6 +82,11 @@ export class Leftbar {
   /* Accordion open / close */
   toggleGroup(name: string): void {
     this.openGroup = this.openGroup === name ? '' : name;
+  }
+
+  /* Mobile: X button dabane par parent ko batao */
+  onClose(): void {
+    this.closeMenu.emit();
   }
 
   /* Link par click: active set karo, aur page ho to wahan jao */

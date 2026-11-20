@@ -1,305 +1,678 @@
-import { Component } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import {
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  PLATFORM_ID,
+  inject,
+  isDevMode,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DropdownItem, GrantCardData } from '../../../datatype';
-import { MOCK_LATEST_GRANTS } from '../../core/mock-data';
+import { Router } from '@angular/router';
+import { EMPTY, Subscription, catchError, from, map, mergeMap } from 'rxjs';
+import {
+  CalCell,
+  CalFilter,
+  CalSortKey,
+  CalSortOption,
+  CalViewOption,
+  GrantCardData,
+  GrantDetailView,
+  Urgency,
+  ViewMode,
+} from '../../../datatype';
+import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
+import {
+  daysBetween,
+  fmt,
+  friendlyUrl,
+  mapDetail,
+  mapGrantToCard,
+  maxAmount,
+  parse,
+  todayStr,
+} from '../../core/grant-utils';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Buttons } from '../../shared/buttons/buttons';
-import { Router } from '@angular/router';
-
-type ViewMode = 'grid' | 'list' | 'calendar';
-type SortKey = 'earliest' | 'latest' | 'funding' | 'newest';
-type Urgency = 'u1' | 'u2' | 'u3';
-
-interface Opt {
-  value: string;
-  label: string;
-}
-
-// Filter bar ki values
-interface CalFilter {
-  date: string;
-  status: string;
-  amount: string;
-  from: string;
-  to: string;
-}
-
-// Calendar ka ek din (day = null matlab khaali jagah)
-interface CalCell {
-  date: string;
-  day: number | null;
-  count: number;
-  isToday: boolean;
-}
-
-// Local date -> YYYY-MM-DD (toISOString India me din galat kar deta hai)
-function fmt(d: Date): string {
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function parse(s: string): Date {
-  return new Date(s + 'T00:00:00');
-}
-
-function addDays(s: string, n: number): string {
-  const d = parse(s);
-  d.setDate(d.getDate() + n);
-  return fmt(d);
-}
-
-// "$5,000–$25,000" / "Up to $40,000" -> sabse bada number
-function maxAmount(text: string | undefined): number {
-  const nums = [...(text ?? '').matchAll(/(\d[\d,]*\.?\d*)\s*([kKmM])?/g)].map((m) => {
-    let n = parseFloat(m[1].replace(/,/g, ''));
-    const u = (m[2] ?? '').toLowerCase();
-    if (u === 'k') n *= 1e3;
-    if (u === 'm') n *= 1e6;
-    return n;
-  });
-  return nums.length ? Math.max(...nums) : 0;
-}
+import { DatePicker } from '../../shared/date-picker/date-picker';
+import { NotiPopupService } from '../../core/notipopup';
 
 @Component({
   selector: 'app-deadline-calendar',
-  imports: [FormsModule, DatePipe, Pagination, Buttons],
+  imports: [FormsModule, DatePipe, NgTemplateOutlet, Pagination, Buttons, DatePicker],
   templateUrl: './deadline-calendar.html',
   styleUrl: './deadline-calendar.scss',
 })
-export class DeadlineCalendar {
-  constructor(private router: Router) {}
-  /* =====================================================
-     DATA (baad me API se aayega)
-     State / Area abhi is page me nahi hain, design me nahi the
-     ===================================================== */
-  cards: GrantCardData[] = structuredClone(MOCK_LATEST_GRANTS);
+export class DeadlineCalendar implements OnInit {
+  constructor(
+    private router: Router,
+    private api: Api,
+    private auth: Auth,
+    private cdr: ChangeDetectorRef,
+    private noti: NotiPopupService,
+  ) {}
 
+  private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private destroyRef = inject(DestroyRef);
+
+  // TODO: user ka IP kahin se lena (production se pehle zaroor badlo)
+  private readonly userIp = '115.247.76.82';
+
+  // FIX: cookie se ek baar (ngOnInit me) padhte hain, template ke har change detection me nahi
+  private memberId = 0; // numeric id -> detail + bookmark API
+  private memberKey = ''; // encrypted key -> list API
+
+  /* =====================================================
+     STATIC DATA
+     ===================================================== */
   weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-  dateOptions: Opt[] = [
-    { value: '', label: 'Any Date' },
-    { value: 'today', label: 'Today' },
-    { value: 'week', label: 'Next 7 days' },
-    { value: 'month', label: 'Next 30 days' },
-    { value: 'thisMonth', label: 'This month' },
-    { value: 'quarter', label: 'Next 3 months' },
-  ];
-
-  statusOptions: Opt[] = [
-    { value: '', label: 'All Statuses' },
-    { value: 'soon', label: 'Closing Soon' },
-    { value: 'open', label: 'Open' },
-    { value: 'new', label: 'New' },
-  ];
-
-  amountOptions: Opt[] = [
-    { value: '', label: 'Any Amount' },
-    { value: 'under50', label: 'Under $50K' },
-    { value: 'mid', label: '$50K – $250K' },
-    { value: 'high', label: '$250K – $1M' },
-    { value: 'huge', label: '$1M +' },
-  ];
-
-  sortOptions: { key: SortKey; label: string }[] = [
-    { key: 'earliest', label: 'Deadline (Earliest)' },
-    { key: 'latest', label: 'Deadline (Latest)' },
-    { key: 'funding', label: 'Funding (High to Low)' },
+  // Sort sirf current page ke grants par chalta hai (API ek din ka data deti hai)
+  sortOptions: CalSortOption[] = [
     { key: 'newest', label: 'Newest posted' },
+    { key: 'funding', label: 'Funding (High to Low)' },
+    { key: 'title', label: 'Title: A to Z' },
   ];
 
-  views: { key: ViewMode; label: string }[] = [
-    { key: 'grid', label: 'Grid' },
+  // Order: List, Grid, Calendar
+  views: CalViewOption[] = [
     { key: 'list', label: 'List' },
+    { key: 'grid', label: 'Grid' },
     { key: 'calendar', label: 'Calendar' },
   ];
 
   /* =====================================================
-     PAGE KI STATE
+     PAGE STATE
      ===================================================== */
-  // draft = form me abhi jo chun rahe ho, applied = Search dabane ke baad
-  draft: CalFilter = { date: '', status: '', amount: '', from: '', to: '' };
-  applied: CalFilter = { date: '', status: '', amount: '', from: '', to: '' };
+  // NOTE: ye draft / applied / selectedDate se pehle declare hona zaroori hai.
+  today: string = todayStr();
 
-  viewMode: ViewMode = 'grid';
-  sortKey: SortKey = 'earliest';
+  draft: CalFilter = { date: this.today };
+  applied: CalFilter = { date: this.today };
+
+  // Jis din ke grants dikh rahe hain (calendar me highlight bhi yahi hota hai)
+  selectedDate: string = this.today;
+
+  viewMode: ViewMode = 'list'; // default: List
+  sortKey: CalSortKey = 'newest';
+
+  // View ke hisaab se default page size: Grid 4 columns hai to 12 (3 poori rows),
+  // List / Calendar me 10
+  private readonly PAGE_SIZE: Record<ViewMode, number> = { list: 10, grid: 12, calendar: 10 };
 
   currentPage = 1;
-  pageSize = 12;
+  pageSize = 10; // default view List hai
 
-  private now = new Date();
-  viewYear = this.now.getFullYear();
-  viewMonth = this.now.getMonth(); // 0 = Jan
-  selectedDate: string | null = null;
+  // Calendar jo mahina dikha raha hai
+  viewYear = parse(this.today).getFullYear();
+  viewMonth = parse(this.today).getMonth(); // 0 = Jan
+
+  // FIX: getter ki jagah field. buildCalendar() me ek baar compute hota hai
+  monthLabel = '';
+  cells: CalCell[] = [];
 
   filtersOpen = false; // mobile par filter bar
-  searchSaved = false;
 
   /* =====================================================
-     DATES
+     LIST STATE
      ===================================================== */
-  get today(): string {
-    return fmt(new Date());
-  }
+  cards: GrantCardData[] = [];
+  pagedCards: GrantCardData[] = [];
+  totalItems = 0;
+  // FIX: true se start, taaki SSR par "No grants" empty state flash na ho
+  loading = true;
+  error = '';
 
-  daysLeft(g: GrantCardData): number {
-    return this.daysBetween(g.deadline ?? this.today);
-  }
+  // Purani list request cancel karne ke liye
+  private listSub?: Subscription;
 
-  private daysBetween(date: string): number {
-    return Math.round((parse(date).getTime() - parse(this.today).getTime()) / 86400000);
-  }
+  /* =====================================================
+     SELECTION + DETAIL (List / Calendar view)
+     ===================================================== */
+  selectedId: number | string | null = null;
+  detailOpen = false; // template / CSS me use hota hai
+  detail: GrantDetailView | null = null;
+  detailLoading = false;
+  detailError = false;
+  detailErrMsg = ''; // sirf dev build me bharta hai (isDevMode)
+  private detailCache = new Map<number | string, GrantDetailView>();
+  private listScroll = 0;
 
-  // Design jaisa: 7 din tak red, 15 din tak orange, baaki blue
-  urgencyOfDays(d: number): Urgency {
-    if (d <= 7) return 'u1';
-    if (d <= 15) return 'u2';
-    return 'u3';
-  }
+  /* =====================================================
+     SAVE / REMOVE (BOOKMARK) STATE
+     ===================================================== */
+  private saving = new Set<number | string>();
 
-  urgency(g: GrantCardData): Urgency {
-    return this.urgencyOfDays(this.daysLeft(g));
-  }
+  // grant id -> favoriteId. Remove isi se hota hai.
+  private favoriteIds = new Map<number | string, number>();
 
-  urgencyOfDate(date: string): Urgency {
-    return this.urgencyOfDays(this.daysBetween(date));
-  }
+  // Server se pata chali favorite state (id -> true/false)
+  private favKnown = new Map<number | string, boolean>();
 
-  leftLabel(g: GrantCardData): string {
-    const d = this.daysLeft(g);
-    if (d <= 0) return 'Today';
-    return d === 1 ? '1 day left' : `${d} days left`;
-  }
+  // FIX: jin grants ka favorite-state re-fetch chal raha hai
+  private refreshing = new Set<number | string>();
 
-  // "Deadline Date" dropdown ki range
-  private presetRange(p: string): [string, string] {
-    const t = this.today;
-    const d = parse(t);
-    switch (p) {
-      case 'today':
-        return [t, t];
-      case 'week':
-        return [t, addDays(t, 7)];
-      case 'month':
-        return [t, addDays(t, 30)];
-      case 'quarter':
-        return [t, addDays(t, 90)];
-      case 'thisMonth':
-        return [t, fmt(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
-      default:
-        return ['', ''];
+  // Grid ki favorite-sync calls (cancel karne ke liye)
+  private syncSub?: Subscription;
+
+  ngOnInit(): void {
+    // FIX: ek baar cache
+    this.memberId = this.auth.getMemberId();
+    this.memberKey = this.auth.getMemberKey();
+
+    this.buildCalendar();
+
+    if (this.isBrowser) {
+      this.loadGrants();
     }
   }
 
   /* =====================================================
-     FILTER + SORT + PAGINATION
+     LIST API
      ===================================================== */
-  get filteredCards(): GrantCardData[] {
-    const f = this.applied;
-    const [rf, rt] = this.presetRange(f.date);
+  loadGrants(): void {
+    this.listSub?.unsubscribe();
+    this.syncSub?.unsubscribe();
 
-    const list = this.cards.filter((c) => {
-      const dl = c.deadline;
-      if (!dl || dl < this.today) return false; // sirf upcoming
+    this.today = todayStr();
+    this.buildCalendar(); // midnight cross ho to "today" highlight sahi rahe
+    this.loading = true;
+    this.error = '';
+    this.cdr.markForCheck();
 
-      if (rf && dl < rf) return false;
-      if (rt && dl > rt) return false;
-      if (f.from && dl < f.from) return false;
-      if (f.to && dl > f.to) return false;
+    const date = this.selectedDate;
 
-      const days = this.daysLeft(c);
-      if (f.status === 'soon' && days > 7) return false;
-      if (f.status === 'open' && days <= 7) return false;
-      if (f.status === 'new' && !c.isNew) return false;
+    this.listSub = this.api
+      .getCalendarGrants({
+        pageIndex: this.currentPage,
+        pageSize: this.pageSize,
+        userIp: this.userIp,
+        memberId: this.memberKey,
+        platform: 'NEW',
+        viewType: 'LOCAL',
+        countries: [{ id: 230, name: 'United States' }],
+        dateVal: date.replace(/-/g, ''), // "2026-11-17" -> "20261117"
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          // Beech me user ne dusra din chun liya to ye response ignore
+          if (date !== this.selectedDate) return;
 
-      const amt = maxAmount(c.amount);
-      if (f.amount === 'under50' && amt >= 50000) return false;
-      if (f.amount === 'mid' && (amt < 50000 || amt >= 250000)) return false;
-      if (f.amount === 'high' && (amt < 250000 || amt >= 1000000)) return false;
-      if (f.amount === 'huge' && amt < 1000000) return false;
+          this.cards = (res.grants ?? []).map((g) => {
+            const card = mapGrantToCard(g);
+            card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
+            return card;
+          });
+          this.sortCards();
 
-      return true;
-    });
+          // FIX: 1 page ho to asli count dikhao, warna "Showing 3 of 12" aata tha
+          const pages = res.pageCount ?? 0;
+          this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
+          this.loading = false;
 
-    return list.sort((a, b) => {
+          // Naye page / din par pehli grant select
+          this.selectedId = this.pagedCards[0]?.id ?? null;
+          this.detail = null;
+          this.detailOpen = false;
+          if (this.viewMode !== 'grid') {
+            // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
+            // to extra API call mat karo.
+            if (!this.isMobile) this.loadDetail(this.selected);
+          } else {
+            this.syncFavorites(this.cards);
+          }
+
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Calendar API error:', err);
+          if (date !== this.selectedDate) return;
+          this.cards = [];
+          this.pagedCards = [];
+          this.totalItems = 0;
+          this.selectedId = null;
+          this.detail = null;
+          this.error = 'Could not load grants. Please try again.';
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  /* =====================================================
+     DETAIL API
+     ===================================================== */
+  loadDetail(g: GrantCardData | null): void {
+    if (!g || !this.isBrowser) return;
+
+    const cached = this.detailCache.get(g.id);
+    if (cached) {
+      this.detail = cached;
+      this.detailLoading = false;
+      this.detailError = false;
+      this.cdr.markForCheck();
+      return;
+    }
+
+    const slug = friendlyUrl(g.url);
+    if (!slug) {
+      this.detail = null;
+      this.detailLoading = false;
+      this.detailError = true;
+      this.detailErrMsg = this.dbg('friendlyURL empty');
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.detail = null;
+    this.detailLoading = true;
+    this.detailError = false;
+    this.detailErrMsg = '';
+    this.cdr.markForCheck();
+
+    this.api
+      .getUsGrantDetail({ friendlyURL: slug, memberId: this.memberId, referenceId: 0 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res: any) => {
+          // Favorite state hamesha apply karo
+          this.applyFavFromDetail(g, res);
+
+          // Beech me user ne dusri grant select kar li to ye response ignore
+          if (this.selected?.id !== g.id) {
+            this.cdr.markForCheck();
+            return;
+          }
+
+          try {
+            const wrapped = res?.result ? res : res?.grantTitle ? { result: res } : res;
+            const view = mapDetail(wrapped);
+            if (view) {
+              this.detailCache.set(g.id, view);
+              this.detail = view;
+              this.detailError = false;
+            } else {
+              this.detailError = true;
+              this.detailErrMsg = this.dbg(
+                'result missing: keys = ' + Object.keys(res ?? {}).join(', '),
+              );
+            }
+          } catch (e: any) {
+            console.error('mapDetail crashed:', e);
+            this.detailError = true;
+            this.detailErrMsg = this.dbg('mapDetail crash: ' + (e?.message ?? e));
+          }
+
+          this.detailLoading = false;
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Detail API error:', err);
+          if (this.selected?.id !== g.id) return;
+          this.detailError = true;
+          this.detailErrMsg = this.dbg(`HTTP ${err?.status} ${err?.message ?? ''}`);
+          this.detailLoading = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  retryDetail(): void {
+    this.loadDetail(this.selected);
+  }
+
+  // Debug text sirf dev build me user ko dikhta hai
+  private dbg(msg: string): string {
+    return isDevMode() ? msg : '';
+  }
+
+  /* =====================================================
+     FAVORITE SYNC (detail API ke "isFavorite" se)
+     ===================================================== */
+  // Logged-out user (memberId nahi) ko block nahi karte.
+  isFavKnown(g: GrantCardData): boolean {
+    return !this.memberId || this.favKnown.has(g.id);
+  }
+
+  private applyFavFromDetail(g: GrantCardData, raw: any): void {
+    // Save/remove chal raha hai: optimistic UI ko mat chhedo
+    if (this.saving.has(g.id)) return;
+
+    const known = this.favKnown.get(g.id);
+    if (known !== undefined) {
+      g.isFav = known;
+      return;
+    }
+
+    const r = raw?.result ?? raw;
+    if (!r || typeof r.isFavorite !== 'boolean') return;
+
+    g.isFav = r.isFavorite;
+    this.favKnown.set(g.id, r.isFavorite);
+
+    // ⚠️ favoriteId ka field naam apne real response ke hisaab se confirm karo
+    const favId = Number(r.favoriteId ?? r.bookmarkId ?? 0);
+    if (r.isFavorite && favId) this.favoriteIds.set(g.id, favId);
+    if (!r.isFavorite) this.favoriteIds.delete(g.id);
+  }
+
+  // Grid ke cards ki favorite state. Har grant ke liye ek baar, max 4 parallel calls.
+  private syncFavorites(list: GrantCardData[]): void {
+    this.syncSub?.unsubscribe();
+    if (!this.isBrowser || !this.memberId) return;
+
+    const pending = list.filter((g) => !this.favKnown.has(g.id) && !!friendlyUrl(g.url));
+    if (!pending.length) return;
+
+    this.syncSub = from(pending)
+      .pipe(
+        mergeMap(
+          (g) =>
+            this.api
+              .getUsGrantDetail({
+                friendlyURL: friendlyUrl(g.url),
+                memberId: this.memberId,
+                referenceId: 0,
+              })
+              .pipe(
+                map((res) => ({ g, res })),
+                catchError(() => EMPTY), // fail ho to click par refreshFav() dobara try karega
+              ),
+          4,
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(({ g, res }) => {
+        this.applyFavFromDetail(g, res);
+        this.cdr.markForCheck();
+      });
+  }
+
+  // FIX: favorite state pata nahi ho (detail API fail hui thi) to click par dobara fetch
+  private refreshFav(g: GrantCardData): void {
+    if (this.refreshing.has(g.id)) return;
+    const slug = friendlyUrl(g.url);
+    if (!slug) {
+      this.noti.error('Could not check saved status. Please refresh the page.');
+      return;
+    }
+
+    this.refreshing.add(g.id);
+    this.noti.info('Checking saved status, please try again...');
+
+    this.api
+      .getUsGrantDetail({ friendlyURL: slug, memberId: this.memberId, referenceId: 0 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.refreshing.delete(g.id);
+          this.applyFavFromDetail(g, res);
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.refreshing.delete(g.id);
+          this.noti.error('Could not check saved status. Please refresh the page.');
+        },
+      });
+  }
+
+  /* =====================================================
+     SAVE / REMOVE (BOOKMARK) API
+     ===================================================== */
+  // Grid view ka heart
+  toggleFav(g: GrantCardData, event: Event): void {
+    event.stopPropagation();
+    this.toggleBookmark(g);
+  }
+
+  // Details panel ka Save button
+  toggleSave(g: GrantCardData): void {
+    this.toggleBookmark(g);
+  }
+
+  private toggleBookmark(g: GrantCardData): void {
+    if (this.saving.has(g.id)) return; // request chal rahi hai
+
+    // Server se state pata nahi: already-saved grant dobara save na ho jaye
+    if (!this.isFavKnown(g)) {
+      this.refreshFav(g);
+      return;
+    }
+
+    if (g.isFav) {
+      this.removeGrant(g);
+    } else {
+      this.saveGrant(g);
+    }
+  }
+
+  private saveGrant(g: GrantCardData): void {
+    const memberId = this.memberId;
+    if (!memberId) {
+      this.showToast('Please log in to save grants.', true);
+      return;
+    }
+
+    this.saving.add(g.id);
+    g.isFav = true; // turant UI me saved dikhao
+    this.cdr.markForCheck();
+
+    this.api
+      .addBookmark({
+        memberId,
+        bookmarkId: 0,
+        referenceId: Number(g.id),
+        recordType: 'Funding opportunity',
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.saving.delete(g.id);
+
+          if (res?.successCode === 1) {
+            const favId = res.result?.favoriteId;
+            if (favId) this.favoriteIds.set(g.id, favId);
+            this.favKnown.set(g.id, true);
+            this.api.clearCache(); // details page par purana isFavorite na dikhe
+            this.showToast(res.message || 'Saved successfully');
+          } else {
+            g.isFav = false; // server ne mana kiya to wapas
+            this.showToast(res?.message || 'Could not save this grant. Please try again.', true);
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Bookmark add error:', err);
+          this.saving.delete(g.id);
+          g.isFav = false;
+          this.showToast('Could not save this grant. Please try again.', true);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private removeGrant(g: GrantCardData): void {
+    const favoriteId = this.favoriteIds.get(g.id);
+
+    // FIX: favoriteId nahi mili (save response me nahi aayi thi) to detail API se uthao, phir remove
+    if (!favoriteId) {
+      this.resolveFavoriteIdThenRemove(g);
+      return;
+    }
+
+    this.saving.add(g.id);
+    g.isFav = false; // turant UI se hatao
+    this.cdr.markForCheck();
+
+    this.api
+      .removeBookmark({
+        bookmarkId: favoriteId,
+        referenceId: 0,
+        memberId: 0,
+        recordType: '',
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.saving.delete(g.id);
+
+          if (res?.successCode === 1) {
+            this.favoriteIds.delete(g.id);
+            this.favKnown.set(g.id, false);
+            this.api.clearCache();
+            this.showToast(res.message || 'Removed successfully');
+          } else {
+            g.isFav = true; // server ne mana kiya to wapas saved
+            this.showToast(res?.message || 'Could not remove this grant. Please try again.', true);
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          console.error('Bookmark remove error:', err);
+          this.saving.delete(g.id);
+          g.isFav = true;
+          this.showToast('Could not remove this grant. Please try again.', true);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  // favoriteId detail API se lao, mile to remove chalao (sirf ek baar try, loop nahi)
+  private resolveFavoriteIdThenRemove(g: GrantCardData): void {
+    const slug = friendlyUrl(g.url);
+    if (!slug || this.refreshing.has(g.id)) {
+      this.showToast('Could not remove this grant. Please refresh the page and try again.', true);
+      return;
+    }
+
+    this.refreshing.add(g.id);
+    this.api
+      .getUsGrantDetail({ friendlyURL: slug, memberId: this.memberId, referenceId: 0 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res: any) => {
+          this.refreshing.delete(g.id);
+          const r = res?.result ?? res;
+          const favId = Number(r?.favoriteId ?? r?.bookmarkId ?? 0);
+          if (favId) {
+            this.favoriteIds.set(g.id, favId);
+            this.removeGrant(g);
+          } else {
+            console.error('favoriteId missing for grant', g.id);
+            this.showToast(
+              'Could not remove this grant. Please refresh the page and try again.',
+              true,
+            );
+          }
+        },
+        error: () => {
+          this.refreshing.delete(g.id);
+          this.showToast('Could not remove this grant. Please try again.', true);
+        },
+      });
+  }
+
+  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai)
+  private showToast(msg: string, err = false): void {
+    if (err) {
+      this.noti.error(msg);
+    } else {
+      this.noti.success(msg);
+    }
+  }
+
+  /* =====================================================
+     DATE / URGENCY HELPERS
+     ===================================================== */
+  daysLeft(g: GrantCardData): number {
+    return daysBetween(g.deadline || this.today, this.today);
+  }
+
+  // FIX: past date par neutral (u3). Baaki: 7 din tak red, 15 din tak orange, baaki blue
+  urgency(g: GrantCardData): Urgency {
+    const d = this.daysLeft(g);
+    if (d < 0) return 'u3';
+    return d <= 7 ? 'u1' : d <= 15 ? 'u2' : 'u3';
+  }
+
+  // FIX: past date par "Closed", aaj "Today"
+  leftLabel(g: GrantCardData): string {
+    const d = this.daysLeft(g);
+    if (d < 0) return 'Closed';
+    if (d === 0) return 'Today';
+    return d === 1 ? '1 day left' : `${d} days left`;
+  }
+
+  // Detail ke hisaab se deadline (ongoing ho to '')
+  deadlineOf(g: GrantCardData): string {
+    return this.detail ? this.detail.deadline : g.deadline;
+  }
+
+  isOngoing(): boolean {
+    return !!this.detail?.ongoing;
+  }
+
+  // FIX: urgency ke red rule (<= 7 din) ke saath same, aur past date par false
+  isClosingSoon(g: GrantCardData): boolean {
+    if (this.isOngoing()) return false;
+    const d = daysBetween(this.deadlineOf(g) || this.today, this.today);
+    return d >= 0 && d <= 7;
+  }
+
+  /* =====================================================
+     SORT + SELECTION
+     ===================================================== */
+  private sortCards(): void {
+    this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
-        case 'latest':
-          return (b.deadline ?? '').localeCompare(a.deadline ?? '');
         case 'funding':
           return maxAmount(b.amount) - maxAmount(a.amount);
-        case 'newest':
-          return (b.posted ?? '').localeCompare(a.posted ?? '');
+        case 'title':
+          return a.title.localeCompare(b.title);
         default:
-          return (a.deadline ?? '').localeCompare(b.deadline ?? '');
+          // FIX: string compare ki jagah date compare (format kuch bhi ho)
+          return (Date.parse(b.posted ?? '') || 0) - (Date.parse(a.posted ?? '') || 0);
       }
     });
   }
 
-  get pagedCards(): GrantCardData[] {
-    const start = (this.currentPage - 1) * this.pageSize;
-    return this.filteredCards.slice(start, start + this.pageSize);
+  get selected(): GrantCardData | null {
+    const page = this.pagedCards;
+    return page.find((c) => c.id === this.selectedId) ?? page[0] ?? null;
   }
 
   get activeFilterCount(): number {
-    return this.chipsList.length;
-  }
-
-  // "Selected Filters" bar ke chips
-  get chipsList(): { key: keyof CalFilter | 'range'; label: string }[] {
-    const f = this.draft;
-    const out: { key: keyof CalFilter | 'range'; label: string }[] = [];
-    const lbl = (opts: Opt[], v: string) => opts.find((o) => o.value === v)?.label ?? v;
-
-    if (f.date) out.push({ key: 'date', label: lbl(this.dateOptions, f.date) });
-    if (f.status) out.push({ key: 'status', label: lbl(this.statusOptions, f.status) });
-    if (f.amount) out.push({ key: 'amount', label: lbl(this.amountOptions, f.amount) });
-    if (f.from || f.to) out.push({ key: 'range', label: this.rangeLabel(f.from, f.to) });
-    return out;
-  }
-
-  private rangeLabel(from: string, to: string): string {
-    const show = (s: string) =>
-      parse(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    if (from && to) return `${show(from)} – ${show(to)}`;
-    return from ? `From ${show(from)}` : `Until ${show(to)}`;
+    return this.applied.date && this.applied.date !== this.today ? 1 : 0;
   }
 
   /* =====================================================
      CALENDAR
      ===================================================== */
-  get monthLabel(): string {
-    return new Date(this.viewYear, this.viewMonth, 1).toLocaleDateString('en-US', {
+  // FIX: monthLabel + cells ek baar compute (mahina / today badalne par), har CD me nahi
+  private buildCalendar(): void {
+    this.monthLabel = new Date(this.viewYear, this.viewMonth, 1).toLocaleDateString('en-US', {
       month: 'long',
       year: 'numeric',
     });
-  }
 
-  get cells(): CalCell[] {
-    // date -> kitne grants
-    const counts = new Map<string, number>();
-    for (const c of this.filteredCards) {
-      const k = c.deadline ?? '';
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-
+    const today = this.today;
     const offset = new Date(this.viewYear, this.viewMonth, 1).getDay();
     const daysInMonth = new Date(this.viewYear, this.viewMonth + 1, 0).getDate();
     const out: CalCell[] = [];
 
     for (let i = 0; i < offset; i++) {
-      out.push({ date: '', day: null, count: 0, isToday: false });
+      out.push({ date: '', day: null, isToday: false });
     }
     for (let d = 1; d <= daysInMonth; d++) {
       const date = fmt(new Date(this.viewYear, this.viewMonth, d));
-      out.push({ date, day: d, count: counts.get(date) ?? 0, isToday: date === this.today });
+      out.push({ date, day: d, isToday: date === today });
     }
-    return out;
-  }
-
-  // Calendar me kisi din par click karne par us din ke grants
-  get selectedItems(): GrantCardData[] {
-    return this.filteredCards.filter((c) => c.deadline === this.selectedDate);
+    this.cells = out;
   }
 
   prevMonth(): void {
@@ -314,25 +687,68 @@ export class DeadlineCalendar {
     const d = new Date(this.viewYear, this.viewMonth + by, 1);
     this.viewYear = d.getFullYear();
     this.viewMonth = d.getMonth();
+    this.buildCalendar();
   }
 
   goToday(): void {
-    const d = new Date();
-    this.viewYear = d.getFullYear();
-    this.viewMonth = d.getMonth();
-    this.selectedDate = fmt(d);
+    this.pickDate(todayStr());
   }
 
+  // Calendar me din par click -> us din ki API
   selectDay(cell: CalCell): void {
-    if (!cell.day) return;
-    if (this.selectedDate === cell.date) {
-      this.selectedDate = null;
-      return;
-    }
-    this.selectedDate = cell.date;
+    if (!cell.day || cell.date === this.selectedDate) return;
+    this.pickDate(cell.date);
+
     setTimeout(() =>
       document.getElementById('dc-day')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
     );
+  }
+
+  // Ek jagah se date badalne ka kaam: state sync + API
+  private pickDate(date: string): void {
+    this.selectedDate = date;
+    this.draft = { date };
+    this.applied = { date };
+
+    const d = parse(date);
+    this.viewYear = d.getFullYear();
+    this.viewMonth = d.getMonth();
+    this.buildCalendar();
+
+    this.currentPage = 1;
+    this.loadGrants();
+  }
+
+  /* =====================================================
+     MOBILE helpers
+     ===================================================== */
+  // Mobile/tablet: agar detail panel hidden hai ya list ke neeche aa gaya hai (side-by-side nahi),
+  // to mobile maano. Is tarah .scss ka breakpoint kuch bhi ho, ye sahi chalega.
+  private get isMobile(): boolean {
+    if (!this.isBrowser || typeof window === 'undefined') return false;
+
+    const list = document.querySelector('app-deadline-calendar .dc-list') as HTMLElement | null;
+    const aside = document.querySelector('app-deadline-calendar .dc-detail') as HTMLElement | null;
+
+    if (list && aside) {
+      const l = list.getBoundingClientRect();
+      const d = aside.getBoundingClientRect();
+      const hidden = d.width === 0 || d.height === 0; // display: none
+      const sideBySide = d.left >= l.right - 1; // desktop: panel list ke right me
+      return hidden || !sideBySide;
+    }
+
+    // Panel abhi render nahi hua (jaise list load hote waqt): width se andaza
+    return window.matchMedia('(max-width: 1000px)').matches;
+  }
+
+  toggleFilters(): void {
+    this.filtersOpen = !this.filtersOpen;
+  }
+
+  closeDetail(): void {
+    this.detailOpen = false;
+    setTimeout(() => window.scrollTo({ top: this.listScroll }), 0);
   }
 
   /* =====================================================
@@ -340,69 +756,95 @@ export class DeadlineCalendar {
      ===================================================== */
   setView(v: ViewMode): void {
     this.viewMode = v;
-    this.currentPage = 1;
-  }
+    this.detailOpen = false;
 
-  toggleFilters(): void {
-    this.filtersOpen = !this.filtersOpen;
+    // View badalne par us view ka page size lagao (Grid = 12, List / Calendar = 10)
+    const size = this.PAGE_SIZE[v];
+    if (size !== this.pageSize) {
+      this.pageSize = size;
+      this.currentPage = 1;
+      this.loadGrants(); // load hone ke baad detail / favorite sync apne aap hota hai
+      return;
+    }
+
+    if (v === 'grid') {
+      // Grid me heart ki sahi state chahiye
+      this.syncFavorites(this.cards);
+    } else if (!this.detail && !this.isMobile) {
+      // List / Calendar view me detail panel chahiye (mobile par tap se seedha details page khulta hai)
+      this.loadDetail(this.selected);
+    }
   }
 
   onSearch(): void {
-    this.applied = { ...this.draft };
-    this.currentPage = 1;
     this.filtersOpen = false;
+    this.pickDate(this.draft.date || todayStr());
   }
 
   onReset(): void {
-    this.draft = { date: '', status: '', amount: '', from: '', to: '' };
-    this.applied = { ...this.draft };
-    this.currentPage = 1;
-  }
-
-  removeChip(key: keyof CalFilter | 'range'): void {
-    if (key === 'range') {
-      this.draft.from = this.draft.to = '';
-      this.applied.from = this.applied.to = '';
-    } else {
-      this.draft[key] = '';
-      this.applied[key] = '';
-    }
-    this.currentPage = 1;
-  }
-
-  clearAll(): void {
-    this.onReset();
+    this.pickDate(todayStr());
   }
 
   onAdvanced(): void {
     console.log('Advanced Search'); // TODO: advanced search page ka route
   }
 
-  saveSearch(): void {
-    this.searchSaved = !this.searchSaved;
-    console.log('Save search:', this.applied); // TODO: saved search API
+  onSort(v: CalSortKey): void {
+    this.sortKey = v;
+    this.sortCards();
   }
 
-  onSort(v: SortKey): void {
-    this.sortKey = v;
-    this.currentPage = 1;
+  // List / Calendar view: row click
+  onSelect(g: GrantCardData): void {
+    // Mobile: preview/detail panel nahi, seedha full details page
+    if (this.isMobile) {
+      this.onView(g);
+      return;
+    }
+
+    // Desktop: pehle jaisa right side preview panel
+    this.selectedId = g.id;
+    this.loadDetail(g);
   }
 
   onPageChange(page: number): void {
     this.currentPage = page;
+    this.loadGrants();
   }
 
   onPageSizeChange(size: number): void {
     this.pageSize = size;
     this.currentPage = 1;
+    this.loadGrants();
   }
 
-  toggleFav(g: GrantCardData, event: Event): void {
-    event.stopPropagation();
-    g.isFav = !g.isFav;
+  // Image load fail ho to icon fallback dikhega
+  onImgError(g: GrantCardData): void {
+    g.image = '';
   }
 
+  // Full details page (Grid card click, "View Full Details" button, aur mobile par row tap)
   onView(g: GrantCardData): void {
-    this.router.navigate(['/grant', g.id]);
+    this.router.navigate(['/grant', friendlyUrl(g.url) || g.id]);
+  }
+
+  onApply(): void {
+    if (this.detail?.linkUrl) {
+      window.open(this.detail.linkUrl, '_blank', 'noopener');
+    }
+  }
+
+  // Mobile se desktop size par aane par selected grant ki detail load karo
+  @HostListener('window:resize')
+  onResize(): void {
+    if (
+      !this.isMobile &&
+      this.viewMode !== 'grid' &&
+      this.selected &&
+      !this.detail &&
+      !this.detailLoading
+    ) {
+      this.loadDetail(this.selected);
+    }
   }
 }

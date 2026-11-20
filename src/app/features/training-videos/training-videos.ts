@@ -1,133 +1,153 @@
-import { DatePipe, DOCUMENT } from '@angular/common';
+import { DOCUMENT } from '@angular/common';
 import {
   Component,
   ElementRef,
   HostListener,
   OnDestroy,
+  OnInit,
   computed,
   inject,
   signal,
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import {
-  TrainingVideo,
-  TrainingVideoAttachment,
   TrainingVideoCategory,
-  TrainingVideoPresenter,
-  TrainingVideoSortKey,
+  VideoApiItem,
+  VideoDetailResponse,
+  VideoSearchResponse,
 } from '../../../datatype';
-import {
-  MOCK_TRAINING_VIDEOS,
-  TV_CATEGORIES,
-  TV_DEFAULT_ATTACHMENTS,
-  TV_PAGE_SIZE,
-  TV_PAGE_TEXT,
-  TV_PRESENTERS,
-  TV_RELATED_COUNT,
-  TV_RELATED_TITLE_MAX,
-  TV_SORT_OPTIONS,
-} from '../../core/mock-data';
+import { TV_CATEGORIES, TV_PAGE_SIZE, TV_PAGE_TEXT } from '../../core/mock-data';
+import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
+import { NotiPopupService } from '../../core/notipopup';
 import { Buttons } from '../../shared/buttons/buttons';
 import { Pagination } from '../../shared/pagination/pagination';
 import { VideoPlayer } from '../video-player/video-player';
 
-// videoUrl khali ho to ye demo video chalegi (apna real link videoUrl me daalo)
-const DEMO_VIDEO_URL = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
-const FAV_KEY = 'gfu_fav'; // My Favorites isi key se 'tv:<id>' padhta hai
 const FALLBACK_COLORS = { from: '#1d4f91', to: '#3b82c4' };
+
+// Attachment ka path relative aata hai, uske aage ye base lagta hai
+const CDN_BASE = 'https://s3.amazonaws.com/cdn.ffnpremium/';
+
+type IssueItem = { id: number | string; name: string };
+
+// Static Areas of Interest (API se nahi aate).
+// TODO: har area ki real id yahan daalo (payload ke issues me { id, name } jaata hai)
+const TV_AREAS: IssueItem[] = [
+  { id: '', name: 'NGO Management' },
+  { id: '', name: 'Fundraising Planning and Strategies' },
+  { id: '', name: 'Proposal Writing' },
+  { id: '', name: 'Monitoring and Evaluation' },
+  { id: '', name: 'Digital Fundraising' },
+  { id: '', name: 'Grant Management' },
+];
+
+// Card ke liye final model
+type VideoView = {
+  id: string; // slug
+  slug: string; // url ka last segment (GetVideo ke liye)
+  url: string;
+  title: string;
+  image: string;
+  author: string;
+  category: string;
+  series: string;
+  videoPlatform: string;
+};
 
 @Component({
   selector: 'app-training-videos',
   standalone: true,
-  imports: [DatePipe, VideoPlayer, Buttons, Pagination],
+  imports: [VideoPlayer, Buttons, Pagination],
   templateUrl: './training-videos.html',
   styleUrl: './training-videos.scss',
 })
-export class TrainingVideos implements OnDestroy {
+export class TrainingVideos implements OnInit, OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly doc = inject(DOCUMENT);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly api = inject(Api);
+  private readonly auth = inject(Auth);
+  private readonly noti = inject(NotiPopupService);
 
-  /* ---------- static data (mock-data se) ---------- */
   readonly text = TV_PAGE_TEXT;
-  readonly sortOptions = TV_SORT_OPTIONS;
-  readonly categories = TV_CATEGORIES;
-  readonly videos: TrainingVideo[] = MOCK_TRAINING_VIDEOS;
-  readonly demoUrl = DEMO_VIDEO_URL;
+  readonly areaOptions = TV_AREAS;
+
+  // Cookie se (login ke time save hota hai)
+  private get memberId(): string {
+    return this.auth.getMemberKey();
+  }
+  private get platform(): string {
+    return this.auth.getPlatform();
+  }
 
   private readonly catColors = new Map<string, TrainingVideoCategory>(
     TV_CATEGORIES.map((c): [string, TrainingVideoCategory] => [c.name, c]),
   );
-  private readonly presenterMap = new Map<string, TrainingVideoPresenter>(
-    TV_PRESENTERS.map((p): [string, TrainingVideoPresenter] => [p.name, p]),
-  );
 
-  /* ---------- filter state ---------- */
-  readonly areas = signal<string[]>([]);
+  /* ---------- list state ---------- */
+  readonly loading = signal(true);
+  readonly videos = signal<VideoView[]>([]);
+  readonly total = signal(0);
   readonly query = signal('');
-  readonly sort = signal<TrainingVideoSortKey>('newest');
+  readonly selectedArea = signal('');
   readonly page = signal(1);
   readonly pageSize = signal(TV_PAGE_SIZE);
+  readonly currentPage = computed(() => this.page());
 
-  /* ---------- modal state ---------- */
-  readonly activeId = signal<number | string | null>(null);
-  readonly favs = signal<string[]>(this.readFavs());
+  /* ---------- popup state ---------- */
+  readonly active = signal<VideoView | null>(null);
+  readonly detail = signal<VideoDetailResponse | null>(null);
+  readonly detailLoading = signal(false);
+  readonly isFavorite = signal(false);
+  readonly favId = signal<string | null>(null);
+  readonly favBusy = signal(false);
 
-  /* ---------- derived ---------- */
-  readonly filtered = computed(() => {
-    const areas = this.areas();
-    const q = this.query().trim().toLowerCase();
-    const list = this.videos.filter(
-      (v) =>
-        (!areas.length || areas.includes(v.category)) &&
-        (!q || `${v.title} ${v.presenter} ${v.category}`.toLowerCase().includes(q)),
-    );
-    const s = this.sort();
-    return [...list].sort((a, b) =>
-      s === 'az'
-        ? a.title.localeCompare(b.title)
-        : s === 'shortest'
-          ? a.minutes - b.minutes
-          : b.postedOn.localeCompare(a.postedOn),
-    );
-  });
+  private userIp = '';
+  private reqId = 0; // purani list response naye ko overwrite na kare
+  private detailReq = 0; // purani detail response naye ko overwrite na kare
 
-  readonly total = computed(() => this.filtered().length);
-  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize())));
-  readonly currentPage = computed(() => Math.min(this.page(), this.totalPages()));
-  readonly pageItems = computed(() => {
-    const p = this.currentPage();
-    const size = this.pageSize();
-    return this.filtered().slice((p - 1) * size, p * size);
-  });
+  /* ---------- derived (popup) ---------- */
+  readonly description = computed(() => this.detail()?.video?.description ?? '');
+  readonly trainer = computed(() => this.detail()?.author ?? null);
 
-  readonly active = computed(() => this.videos.find((v) => v.id === this.activeId()) ?? null);
-
-  readonly related = computed(() => {
-    const a = this.active();
-    if (!a) return [];
-    return this.videos
-      .filter((v) => v.category === a.category && v.id !== a.id)
-      .slice(0, TV_RELATED_COUNT);
-  });
-
-  readonly presenter = computed(() => {
-    const a = this.active();
-    return a ? (this.presenterMap.get(a.presenter) ?? null) : null;
-  });
-
-  // YouTube / Vimeo link ho to iframe, nahi to apna custom player
+  // YouTube / Vimeo ho to iframe
   readonly embedUrl = computed<SafeResourceUrl | null>(() => {
-    const u = this.active()?.videoUrl ?? '';
-    const yt = u.match(/(?:youtu\.be\/|v=)([\w-]{11})/);
-    const vm = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-    const url = yt
-      ? `https://www.youtube.com/embed/${yt[1]}?autoplay=1`
-      : vm
-        ? `https://player.vimeo.com/video/${vm[1]}?autoplay=1`
-        : '';
+    const v = this.detail()?.video;
+    const raw = (v?.url ?? '').trim();
+    if (!raw) return null;
+
+    const platform = (v?.videoPlatform ?? '').toLowerCase();
+    let url = '';
+
+    if (platform === 'youtube') {
+      const m = raw.match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/);
+      url = `https://www.youtube.com/embed/${m ? m[1] : raw}?autoplay=1&rel=0`;
+    } else if (platform === 'vimeo') {
+      const m = raw.match(/(\d+)/);
+      if (m) url = `https://player.vimeo.com/video/${m[1]}?autoplay=1`;
+    }
     return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
   });
+
+  // Direct video file (.mp4 etc.) ho to apna player
+  readonly directUrl = computed(() => {
+    const raw = (this.detail()?.video?.url ?? '').trim();
+    return /^https?:\/\//i.test(raw) && !this.embedUrl() ? raw : '';
+  });
+
+  readonly attachmentList = computed(() =>
+    (this.detail()?.attachments ?? [])
+      .filter((a) => !!a?.attachmentFile)
+      .map((a) => {
+        const cap = (a.caption ?? '').trim();
+        const file = a.attachmentFile;
+        return {
+          name: cap.length > 1 ? cap : a.attachmentType || 'Attachment',
+          url: /^https?:\/\//i.test(file) ? file : CDN_BASE + file.replace(/^\/+/, ''),
+        };
+      }),
+  );
 
   /* ---------- hero title: aakhri word accent colour me ---------- */
   get titleStart(): string {
@@ -137,30 +157,89 @@ export class TrainingVideos implements OnDestroy {
     return this.text.title.split(' ').slice(-1)[0];
   }
 
+  ngOnInit(): void {
+    // IP fail bhi ho jaye to page chalna chahiye
+    this.loadIp().finally(() => this.loadVideos());
+  }
+
+  /* ---------- API: list ---------- */
+  private loadIp(): Promise<void> {
+    return fetch('https://api.ipify.org?format=json')
+      .then((r) => r.json())
+      .then((d) => {
+        this.userIp = d?.ip ?? '';
+      })
+      .catch(() => {});
+  }
+
+  private loadVideos(): void {
+    const id = ++this.reqId;
+    this.loading.set(true);
+
+    this.api.getVideos(this.searchPayload()).subscribe({
+      next: (res) => {
+        if (id !== this.reqId) return;
+        this.applySearch(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        if (id !== this.reqId) return;
+        this.videos.set([]);
+        this.total.set(0);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private selectedIssues(): IssueItem[] {
+    const a = this.areaOptions.find((x) => x.name === this.selectedArea());
+    return a ? [{ id: a.id, name: a.name }] : [];
+  }
+
+  private searchPayload() {
+    return {
+      pageIndex: this.page(),
+      pageSize: this.pageSize(),
+      userIp: this.userIp,
+      memberId: this.memberId,
+      platform: this.platform,
+      viewType: 'LOCAL',
+      series: '',
+      issues: this.selectedIssues(),
+      countries: [],
+      searchText: this.query().trim(),
+    };
+  }
+
+  private applySearch(res: VideoSearchResponse | null): void {
+    this.videos.set((res?.videos ?? []).map((item) => this.toView(item)));
+    // pageCount ko total pages maana hai. Agar ye total records hai to: this.total.set(res.pageCount)
+    this.total.set((res?.pageCount ?? 0) * this.pageSize());
+  }
+
+  private toView(item: VideoApiItem): VideoView {
+    const slug = (item.url ?? '').split('/').filter(Boolean).pop() ?? '';
+    return {
+      id: slug,
+      slug,
+      url: item.url,
+      title: (item.title ?? '').replace(/\s+/g, ' ').trim(),
+      image: item.image ?? '',
+      author: item.author ?? '',
+      category: item.category ?? '',
+      series: item.series ?? '',
+      videoPlatform: item.videoPlatform ?? '',
+    };
+  }
+
   /* ---------- helpers for template ---------- */
-  colors(v: TrainingVideo): { from: string; to: string } {
+  colors(v: VideoView): { from: string; to: string } {
     const c = this.catColors.get(v.category);
     return c ? { from: c.colorFrom, to: c.colorTo } : FALLBACK_COLORS;
   }
 
-  countOf(name: string): number {
-    return this.videos.filter((v) => v.category === name).length;
-  }
-
-  selectedArea(): string {
-    return this.areas().length === 1 ? this.areas()[0] : '';
-  }
-
-  description(v: TrainingVideo): string {
-    return v.description ?? this.text.descriptionTemplate.replace('{category}', v.category);
-  }
-
-  attachments(v: TrainingVideo): TrainingVideoAttachment[] {
-    return v.attachments?.length ? v.attachments : TV_DEFAULT_ATTACHMENTS;
-  }
-
   initials(name: string): string {
-    const words = name
+    const words = (name ?? '')
       .replace(/^(Dr|MSc\.?|Prof\.?)\s+/i, '')
       .split(/\s+/)
       .filter(Boolean);
@@ -169,67 +248,72 @@ export class TrainingVideos implements OnDestroy {
     return (first + last).toUpperCase();
   }
 
-  shortTitle(t: string): string {
-    return t.length > TV_RELATED_TITLE_MAX ? t.slice(0, TV_RELATED_TITLE_MAX) + '…' : t;
-  }
-
   /* ---------- filter actions ---------- */
   onArea(value: string): void {
-    this.areas.set(value ? [value] : []);
+    this.selectedArea.set(value);
     this.page.set(1);
-  }
-
-  togglePill(name: string | null): void {
-    if (name === null) {
-      this.areas.set([]);
-    } else {
-      this.areas.update((a) => (a.includes(name) ? a.filter((x) => x !== name) : [...a, name]));
-    }
-    this.page.set(1);
+    this.loadVideos();
   }
 
   onQuery(value: string): void {
     this.query.set(value);
-    this.page.set(1);
-  }
-
-  onSort(value: string): void {
-    this.sort.set(value as TrainingVideoSortKey);
-    this.page.set(1);
-  }
-
-  reset(): void {
-    this.areas.set([]);
-    this.query.set('');
-    this.sort.set('newest');
-    this.page.set(1);
   }
 
   onSearch(): void {
     this.page.set(1);
+    this.loadVideos();
+  }
+
+  reset(): void {
+    this.selectedArea.set('');
+    this.query.set('');
+    this.page.set(1);
+    this.loadVideos();
   }
 
   // shared <app-pagination> se aate hain
   goTo(p: number): void {
     this.page.set(p);
+    this.loadVideos();
     this.host.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSize(size: number): void {
     this.pageSize.set(size);
     this.page.set(1);
+    this.loadVideos();
   }
 
-  /* ---------- modal ---------- */
-  open(v: TrainingVideo): void {
-    this.activeId.set(v.id);
+  /* ---------- popup + detail API ---------- */
+  open(v: VideoView): void {
+    this.active.set(v);
+    this.detail.set(null);
+    this.isFavorite.set(false);
+    this.favId.set(null);
+    this.detailLoading.set(true);
     this.doc.body.style.overflow = 'hidden';
-    // related video click par popup ko upar scroll kar do
-    queueMicrotask(() => this.host.nativeElement.querySelector('.tv-md')?.scrollTo(0, 0));
+
+    const id = ++this.detailReq;
+    this.api.getVideoDetail(v.slug, this.memberId).subscribe({
+      next: (res) => {
+        if (id !== this.detailReq) return;
+        this.detail.set(res);
+        this.isFavorite.set(!!res?.isFavorite);
+        this.favId.set(res?.favorite?.id ?? null);
+        this.detailLoading.set(false);
+      },
+      error: () => {
+        if (id !== this.detailReq) return;
+        this.detailLoading.set(false);
+        this.noti.error('Error', 'Could not load this video. Please try again.');
+      },
+    });
   }
 
   close(): void {
-    this.activeId.set(null);
+    this.detailReq++; // chal rahi detail request ka response ignore
+    this.active.set(null);
+    this.detail.set(null);
     this.doc.body.style.overflow = '';
   }
 
@@ -239,52 +323,75 @@ export class TrainingVideos implements OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.activeId() !== null) this.close();
+    if (this.active()) this.close();
   }
 
   ngOnDestroy(): void {
     this.doc.body.style.overflow = '';
   }
 
-  /* ---------- favorites (localStorage, My Favorites page ke saath same key) ---------- */
-  private readFavs(): string[] {
-    try {
-      return JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
-    } catch {
-      return [];
+  /* ---------- favorites (Add / Remove bookmark API) ---------- */
+  toggleFav(): void {
+    const d = this.detail();
+    if (!d?.video?.id || this.favBusy()) return;
+    this.favBusy.set(true);
+
+    if (this.isFavorite()) {
+      const bookmarkId = this.favId();
+      if (!bookmarkId) {
+        this.favBusy.set(false);
+        return;
+      }
+
+      this.api.removeResourceBookmark({ id: bookmarkId }).subscribe({
+        next: (res) => {
+          this.favBusy.set(false);
+          if (res?.status === 1) {
+            this.isFavorite.set(false);
+            this.favId.set(null);
+            this.noti.success('Success', res.message || 'Removed successfully');
+          } else {
+            this.noti.error('Error', res?.message || 'Could not remove. Please try again.');
+          }
+        },
+        error: () => {
+          this.favBusy.set(false);
+          this.noti.error('Error', 'Could not remove. Please try again.');
+        },
+      });
+      return;
     }
+
+    this.api
+      .addResourceBookmark({
+        memberId: this.memberId,
+        recordId: d.video.id,
+        recordType: 'Training Video',
+        timestamp: this.today(),
+      })
+      .subscribe({
+        next: (res) => {
+          this.favBusy.set(false);
+          if (res?.favorite && res.bookmark?.id) {
+            this.isFavorite.set(true);
+            this.favId.set(res.bookmark.id);
+            this.noti.success('Success', res.message);
+          } else {
+            this.noti.error('Error', res?.message || 'Could not add. Please try again.');
+          }
+        },
+        error: () => {
+          this.favBusy.set(false);
+          this.noti.error('Error', 'Could not add. Please try again.');
+        },
+      });
   }
 
-  isFav(id: number | string): boolean {
-    return this.favs().includes('tv:' + id);
-  }
-
-  toggleFav(id: number | string): void {
-    const k = 'tv:' + id;
-    const next = this.favs().includes(k) ? this.favs().filter((x) => x !== k) : [...this.favs(), k];
-    this.favs.set(next);
-    try {
-      localStorage.setItem(FAV_KEY, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-  }
-
-  /* ---------- attachments ---------- */
-  // url '#' / khali ho to placeholder .txt download hoti hai. Real PDF link daalo to seedha download
-  onAttachment(e: Event, a: TrainingVideoAttachment): void {
-    if (a.url && a.url !== '#') return;
-    e.preventDefault();
-    const link = this.doc.createElement('a');
-    link.href = URL.createObjectURL(
-      new Blob([`Placeholder attachment: ${a.name}\n(Real file ka link attachments me daalo)`], {
-        type: 'text/plain',
-      }),
-    );
-    link.download = a.name.replace(/[^\w.-]+/g, '-') + '.txt';
-    this.doc.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  // aaj ki date, "2026-11-19" format me
+  private today(): string {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
   }
 }

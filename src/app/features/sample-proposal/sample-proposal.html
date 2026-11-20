@@ -81,7 +81,12 @@
       </button>
 
       @for (a of mainAreas; track a) {
-        <button type="button" class="pill" [class.sel]="singleSelected() === a" (click)="pickPill(a)">
+        <button
+          type="button"
+          class="pill"
+          [class.sel]="singleSelected() === a"
+          (click)="pickPill(a)"
+        >
           {{ a }}
         </button>
       }
@@ -113,12 +118,11 @@
 
   <!-- ===== Count ===== -->
   <p class="rc" #countEl aria-live="polite">
-    @if (filtered().length) {
-      Showing {{ paged().length }} of {{ filtered().length }}
-      {{ filtered().length === 1 ? text.countSingular : text.countPlural }}
+    @if (!loading() && filtered().length) {
+      Showing {{ filtered().length }} of {{ totalItems() }}
+      {{ totalItems() === 1 ? text.countSingular : text.countPlural }}
     }
   </p>
-
 
   <!-- ===== Cards ===== -->
   <ul class="gd">
@@ -127,11 +131,24 @@
     } @else {
       @for (p of paged(); track p.id) {
         <li class="spc">
-          <a class="spc-cv" href="#" tabindex="-1" [attr.aria-label]="text.viewBtn + ': ' + p.title" (click)="$event.preventDefault(); viewProposal(p)">
+          <a
+            class="spc-cv"
+            href="#"
+            tabindex="-1"
+            [attr.aria-label]="text.viewBtn + ': ' + p.title"
+            (click)="$event.preventDefault(); viewProposal(p)"
+          >
             @if (p.coverImg) {
-              <div class="bk3 im"><img [src]="p.coverImg" [alt]="'Cover of ' + p.title" loading="lazy" /></div>
+              <div class="bk3 im">
+                <img [src]="p.coverImg" [alt]="'Cover of ' + p.title" loading="lazy" />
+              </div>
             } @else {
-              <div class="bk3" [style.--c]="p.colorFrom" [style.--c2]="p.colorTo" aria-hidden="true">
+              <div
+                class="bk3"
+                [style.--c]="p.colorFrom"
+                [style.--c2]="p.colorTo"
+                aria-hidden="true"
+              >
                 <i class="k1"></i>
                 <div class="bk3-f">
                   <span class="bk3-t">{{ text.coverTag }}</span>
@@ -152,15 +169,24 @@
           <div class="spc-b">
             <h2 (click)="viewProposal(p)">{{ p.title }}</h2>
 
-            <div class="spc-tg">
+            <!-- <div class="spc-tg">
               <span [style.background]="tagColor(p.area).bg" [style.color]="tagColor(p.area).text">{{ p.area }}</span>
               <span class="b">{{ p.subArea }}</span>
-            </div>
+              @if (isDownloaded(p)) {
+                <span class="dl-badge"><i class="bi bi-check-circle-fill"></i> Downloaded</span>
+              }
+            </div> -->
 
             <ul class="spc-m">
-              <li><i class="bi bi-file-earmark-text"></i>{{ text.pdfLabel }} <i class="dot">·</i> {{ p.fileSize }}</li>
+              <li>
+                <i class="bi bi-file-earmark-text"></i>{{ text.pdfLabel }} <i class="dot">·</i>
+                {{ p.fileSize }}
+              </li>
               <li><i class="bi bi-list-ul"></i>{{ p.pages }} {{ text.pagesLabel }}</li>
-              <li><i class="bi bi-calendar3"></i>{{ text.updatedLabel }} {{ p.updatedOn | date: 'MMM dd, yyyy' }}</li>
+              <li>
+                <i class="bi bi-calendar3"></i>{{ text.updatedLabel }}
+                {{ p.updatedOn | date: 'MMM dd, yyyy' }}
+              </li>
             </ul>
 
             <a class="spc-v" href="#" (click)="$event.preventDefault(); viewProposal(p)">
@@ -170,12 +196,12 @@
             <button
               type="button"
               class="spc-d"
-              [class.in]="inDownloadList().has(p.id)"
-              [title]="text.addToListHint"
-              (click)="toggleDownloadList(p)"
+              [class.in]="isMarked(p)"
+              [title]="isMarked(p) ? 'Go to Download List' : text.addToListHint"
+              (click)="onDownloadBtn(p)"
             >
               <i class="bi bi-download"></i>
-              {{ inDownloadList().has(p.id) ? '✓ ' + text.inList : text.addToList }}
+              {{ isMarked(p) ? '✓ ' + text.inList : text.addToList }}
             </button>
           </div>
         </li>
@@ -189,13 +215,12 @@
     }
   </ul>
 
-  <!-- ===== Pagination (niche) ===== -->
+  <!-- ===== Pagination (server-side) ===== -->
   <app-pagination
-    [totalItems]="filtered().length"
+    [totalItems]="totalItems()"
     [pageSize]="pageSize()"
     [currentPage]="currentPage()"
     (pageChange)="onPageChange($event)"
     (pageSizeChange)="onPageSizeChange($event)"
   ></app-pagination>
 </section>
-  

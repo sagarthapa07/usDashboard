@@ -1,4 +1,4 @@
-import { Component, Inject, OnDestroy, computed, signal } from '@angular/core';
+import { Component, Inject, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Buttons } from '../../shared/buttons/buttons'; // apne buttons component ka path
 import { DownloadItem } from '../../../datatype';
@@ -8,18 +8,24 @@ import {
   DOWNLOAD_MONTHLY_LIMIT,
   DOWNLOAD_PAGE_TEXT,
   MENU_ROUTES,
-  MOCK_DOWNLOAD_LIST,
-  MOCK_DOWNLOAD_USED,
 } from '../../core/mock-data';
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common'; 
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { Api } from '../../core/api'; // <-- sahi path rakhna
+import { Auth } from '../../core/auth'; // <-- sahi path rakhna
+
+// TODO: real PDF ka base url (documentFile iske peeche judega). Khali hai to dummy file banegi.
+const DOWNLOAD_FILE_BASE = '';
 
 @Component({
   selector: 'app-download-list',
-  imports: [Buttons,NgTemplateOutlet],
+  imports: [Buttons, NgTemplateOutlet],
   templateUrl: './download-list.html',
   styleUrl: './download-list.scss',
 })
-export class DownloadList implements OnDestroy {
+export class DownloadList implements OnInit, OnDestroy {
+  private api = inject(Api);
+  private auth = inject(Auth);
+
   text = DOWNLOAD_PAGE_TEXT;
   limit = DOWNLOAD_LIMIT;
   monthlyLimit = DOWNLOAD_MONTHLY_LIMIT;
@@ -27,6 +33,9 @@ export class DownloadList implements OnDestroy {
   items = signal<DownloadItem[]>([]);
   used = signal(0);
   toast = signal('');
+
+  // Ye static hi rahega
+  private readonly proposalId = 'HUpCQNVKrkAmZOJpTlIVuw||';
 
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -45,10 +54,36 @@ export class DownloadList implements OnDestroy {
   constructor(
     private router: Router,
     @Inject(DOCUMENT) private doc: Document,
-  ) {
-    // Api aane par: this.api.getDownloadList().subscribe(...) lagana
-    this.items.set(MOCK_DOWNLOAD_LIST.map((i) => ({ ...i })));
-    this.used.set(MOCK_DOWNLOAD_USED);
+  ) {}
+
+  ngOnInit(): void {
+    // Cache me hai to API nahi chalegi, nahi to ek baar chalegi
+    this.api
+      .getMemberDownloadsCached({
+        memberId: this.auth.getMemberKey(),
+        platform: this.auth.getPlatform(),
+        planId: this.auth.getPlanId(),
+        proposalId: this.proposalId,
+      })
+      .subscribe({
+        next: (res) => {
+          const list = (res?.memberDownloads ?? []).map(
+            (d) =>
+              ({
+                id: d.id,
+                title: (d.title ?? '').replace(/\s+/g, ' ').trim(),
+                done: d.isDownloaded === 1,
+                url: DOWNLOAD_FILE_BASE && d.documentFile ? DOWNLOAD_FILE_BASE + d.documentFile : '',
+              }) as unknown as DownloadItem,
+          );
+          this.items.set(list);
+          this.used.set(list.filter((i) => i.done).length);
+        },
+        error: () => {
+          this.items.set([]);
+          this.used.set(0);
+        },
+      });
   }
 
   ngOnDestroy(): void {

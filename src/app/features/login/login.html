@@ -1,0 +1,26 @@
+<div class="lg-wrap">
+  <form class="lg-card" (ngSubmit)="onSubmit()">
+    <h1>Welcome <span>back</span></h1>
+    <p>Sign in to continue to your dashboard.</p>
+
+    <label for="lg-email">Email</label>
+    <input id="lg-email" type="email" name="email" autocomplete="username" [(ngModel)]="email" />
+
+    <label for="lg-pw">Password</label>
+    <input
+      id="lg-pw"
+      type="password"
+      name="password"
+      autocomplete="current-password"
+      [(ngModel)]="password"
+    />
+
+    @if (error) {
+      <div class="lg-err"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>
+    }
+
+    <button class="lg-btn" type="submit" [disabled]="loading">
+      {{ loading ? 'Signing in...' : 'Sign in' }}
+    </button>
+  </form>
+</div>

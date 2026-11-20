@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { authGuard, authChildGuard } from './core/auth-guard-guard';
 import { Dashboard } from './features/dashboard/dashboard';
 import { LeatestGrant } from './features/leatest-grant/leatest-grant';
 import { UpcomingDeadline } from './features/upcoming-deadlines/upcoming-deadlines';
@@ -32,42 +33,52 @@ import { Courses } from './features/courses/courses';
 import { CourseDetail } from './features/course-detail/course-detail';
 import { SampleProposalDetails } from './features/sample-proposal-details/sample-proposal-details';
 import { EbookDetail } from './features/ebook-details/ebook-details';
+import { Login } from './features/login/login';
+import { Header } from './shared/header/header';
 
 export const routes: Routes = [
-  { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
-  { path: 'dashboard', component: Dashboard },
-  { path: 'latest', component: LeatestGrant },
-  { path: 'grants/upcoming-deadline', component: UpcomingDeadline },
-  { path: 'grants/deadline-free', component: DeadlineFreeGrant },
-  { path: 'grants/deadline-calendar', component: DeadlineCalendar },
-  { path: 'grants-org', component: GrantsForORG },
-  { path: 'grants-biz', component: GrantsForBUSI },
-  { path: 'grants-ind', component: GrantsForINDI },
-  { path: 'grant/:id', component: GrantDetails },
-  { path: 'advanced-search', component: AdvanceSearch },
-  { path: 'my-grants', component: MyGrant },
-  { path: 'my-favorites', component: MyFavorites },
-  { path: 'my-archives', component: MyArchives },
-  { path: 'saved-searches', component: SavedSearch },
-  { path: 'download-list', component: DownloadList },
-  { path: 'my-invoices', component: MyInvoices },
-  { path: 'donor-search', component: DonorSearch },
-  { path: 'funding-alerts', component: FundingAlert },
-  { path: 'alert-grants', component: AlertGrants },
-  { path: 'update-profile', component: UpdateProfile },
-  { path: 'update-payment', component: UpdatePayment },
-  { path: 'change-password', component: ChangePassword },
-  { path: 'sample-proposals', component: SampleProposals },
-  { path: 'sample-proposal/:id', component: SampleProposalDetails },
-  { path: 'ebooks', component: Ebooks },
-  { path: 'ebook/:id', component: EbookDetail },
-  { path: 'training-videos', component: TrainingVideos },
-  { path: 'articles', component: Articles },
-  { path: 'article/:id', component: ArticleDetail },
-  { path: 'webinars', component: Webinars },
-  { path: 'webinar/:id', component: WebinarDetail },
-  { path: 'courses', component: Courses },
-  { path: 'course/:id', component: CourseDetail },
-
-  { path: '**', redirectTo: 'dashboard' },
+  { path: 'login', component: Login },
+  {
+    path: '',
+    component: Header, // isme <router-outlet /> hona chahiye
+    canActivate: [authGuard],
+    canActivateChild: [authChildGuard],
+    children: [
+      { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
+      { path: 'dashboard', component: Dashboard },
+      { path: 'latest', component: LeatestGrant },
+      { path: 'grants/upcoming-deadline', component: UpcomingDeadline },
+      { path: 'grants/deadline-free', component: DeadlineFreeGrant },
+      { path: 'grants/deadline-calendar', component: DeadlineCalendar },
+      { path: 'grants-org', component: GrantsForORG },
+      { path: 'grants-biz', component: GrantsForBUSI },
+      { path: 'grants-ind', component: GrantsForINDI },
+      { path: 'grant/:id', component: GrantDetails },
+      { path: 'advanced-search', component: AdvanceSearch },
+      { path: 'my-grants', component: MyGrant },
+      { path: 'my-favorites', component: MyFavorites },
+      { path: 'my-archives', component: MyArchives },
+      { path: 'saved-searches', component: SavedSearch },
+      { path: 'download-list', component: DownloadList },
+      { path: 'my-invoices', component: MyInvoices },
+      { path: 'donor-search', component: DonorSearch },
+      { path: 'funding-alerts', component: FundingAlert },
+      { path: 'alert-grants', component: AlertGrants },
+      { path: 'update-profile', component: UpdateProfile },
+      { path: 'update-payment', component: UpdatePayment },
+      { path: 'change-password', component: ChangePassword },
+      { path: 'sample-proposals', component: SampleProposals },
+      { path: 'sample-proposal/:id', component: SampleProposalDetails },
+      { path: 'ebooks', component: Ebooks },
+      { path: 'ebook/:id', component: EbookDetail },
+      { path: 'training-videos', component: TrainingVideos },
+      { path: 'articles', component: Articles },
+      { path: 'article/:id', component: ArticleDetail },
+      { path: 'webinars', component: Webinars },
+      { path: 'webinar/:id', component: WebinarDetail },
+      { path: 'courses', component: Courses },
+      { path: 'course/:id', component: CourseDetail },
+    ],
+  },
+  { path: '**', redirectTo: '' },
 ];
