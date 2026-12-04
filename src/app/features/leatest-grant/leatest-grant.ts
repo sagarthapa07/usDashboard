@@ -12,7 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
   DropdownItem,
   GrantCardData,
@@ -44,6 +44,12 @@ interface LatestFilter {
   to: string;
 }
 
+// Mobile/tablet breakpoint (SCSS ke @media (max-width: 900px) ke saath same rakhna)
+const MOBILE_BREAKPOINT = 900;
+
+// Empty deadline wale grants sort me sabse last aayen
+const FAR_DATE = '9999-12-31';
+
 @Component({
   selector: 'app-leatest-grant',
   imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
@@ -62,11 +68,10 @@ export class LeatestGrant implements OnInit {
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private destroyRef = inject(DestroyRef);
 
-  // TODO: user ka IP kahin se lena
+  // TODO: user ka IP kahin se lena (backend ya header se), production se pehle hardcode hatao
   private readonly userIp = '115.247.76.82';
 
-  // Cookie se (login ke time save hua): numeric id -> detail + bookmark API.
-  // Decrypt har change detection me na ho, isliye ngOnInit me ek baar field me rakhte hain.
+  // Numeric id -> detail + bookmark API. Auth se nahi mili to cookie key decrypt karke aati hai.
   private memberId = 0;
 
   // Cookie se: encrypted key -> list API
@@ -107,13 +112,11 @@ export class LeatestGrant implements OnInit {
      SELECTION + DETAIL
      ===================================================== */
   selectedId: number | string | null = null;
-  detailOpen = false;
   detail: GrantDetailView | null = null;
   detailLoading = false;
   detailError = false;
   detailErrMsg = ''; // sirf dev build me bharta hai (isDevMode), production me khali
   private detailCache = new Map<number | string, GrantDetailView>();
-  private listScroll = 0;
 
   /* =====================================================
      SAVE / REMOVE (BOOKMARK) STATE
@@ -131,9 +134,35 @@ export class LeatestGrant implements OnInit {
 
   ngOnInit(): void {
     if (this.isBrowser) {
-      this.memberId = this.auth.getMemberId();
-      this.loadGrants();
+      // memberId pehle resolve hoga, phir list load (taaki Saved status sahi aaye)
+      this.resolveMemberId()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.loadGrants());
     }
+  }
+
+  /* =====================================================
+     MEMBER ID (number) - auth se, nahi mila to cookie key decrypt karke
+     ===================================================== */
+  private resolveMemberId(): Observable<number> {
+    if (this.memberId) return of(this.memberId);
+
+    const fromAuth = this.auth.getMemberId();
+    if (fromAuth) {
+      this.memberId = fromAuth;
+      return of(fromAuth);
+    }
+
+    const key = this.memberKey;
+    if (!key) return of(0);
+
+    return this.api.decryptData(key).pipe(
+      map((res) => Number(res?.data) || 0),
+      tap((id) => {
+        if (id) this.memberId = id;
+      }),
+      catchError(() => of(0)),
+    );
   }
 
   /* =====================================================
@@ -188,7 +217,8 @@ export class LeatestGrant implements OnInit {
           // Naye page par pehli grant select
           this.selectedId = this.pagedCards[0]?.id ?? null;
           this.detail = null;
-          this.detailOpen = false;
+          this.detailError = false;
+          this.detailErrMsg = '';
 
           // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
           // to bekaar API call mat karo.
@@ -204,7 +234,6 @@ export class LeatestGrant implements OnInit {
           this.totalItems = 0;
           this.selectedId = null;
           this.detail = null;
-          this.detailOpen = false;
           this.error = 'Could not load grants. Please try again.';
           this.loading = false;
           this.cdr.markForCheck();
@@ -223,6 +252,7 @@ export class LeatestGrant implements OnInit {
       this.detail = cached;
       this.detailLoading = false;
       this.detailError = false;
+      this.detailErrMsg = '';
       this.cdr.markForCheck();
       return;
     }
@@ -359,31 +389,37 @@ export class LeatestGrant implements OnInit {
   }
 
   private saveGrant(g: GrantCardData): void {
-    const memberId = this.memberId;
-    if (!memberId) {
-      this.showToast('Please log in to save grants.', true);
-      return;
-    }
+    if (this.saving.has(g.id)) return;
 
     this.saving.add(g.id);
     g.isFav = true; // turant UI me saved dikhao
     this.cdr.markForCheck();
 
-    this.api
-      .addBookmark({
-        memberId,
-        bookmarkId: 0,
-        referenceId: Number(g.id),
-        recordType: 'Funding opportunity',
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) =>
+          memberId
+            ? this.api.addBookmark({
+                memberId,
+                bookmarkId: 0,
+                referenceId: Number(g.id),
+                recordType: 'Funding opportunity',
+              })
+            : of(null),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (res) => {
           this.saving.delete(g.id);
 
-          // Success sirf successCode se maano. favoriteId optional hai:
-          // server ne save kar liya ho to UI wapas na palte.
-          if (res?.successCode === 1) {
+          // null = memberId mila hi nahi (user logged in nahi hai)
+          if (res === null) {
+            g.isFav = false;
+            this.showToast('Please log in to save grants.', true);
+          } else if (res.successCode === 1) {
+            // Success sirf successCode se maano. favoriteId optional hai:
+            // server ne save kar liya ho to UI wapas na palte.
             const favId = res.result?.favoriteId;
             if (favId) this.favoriteIds.set(g.id, favId);
             this.favKnown.set(g.id, true);
@@ -391,7 +427,7 @@ export class LeatestGrant implements OnInit {
             this.showToast(res.message || 'Saved successfully');
           } else {
             g.isFav = false; // server ne mana kiya to wapas
-            this.showToast(res?.message || 'Could not save this grant. Please try again.', true);
+            this.showToast(res.message || 'Could not save this grant. Please try again.', true);
           }
           this.cdr.markForCheck();
         },
@@ -451,8 +487,16 @@ export class LeatestGrant implements OnInit {
       });
   }
 
-  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai)
+  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai).
+  // Same toast 1.5 sec ke andar dobara na dikhe.
+  private lastToast = '';
+  private lastToastAt = 0;
   private showToast(msg: string, err = false): void {
+    const now = Date.now();
+    if (msg === this.lastToast && now - this.lastToastAt < 1500) return;
+    this.lastToast = msg;
+    this.lastToastAt = now;
+
     if (err) {
       this.noti.error(msg);
     } else {
@@ -463,12 +507,13 @@ export class LeatestGrant implements OnInit {
   /* =====================================================
      SORT + SELECTION
      ===================================================== */
-  // Sort sirf current page ke grants par. Data aane par aur sort badalne par ek baar chalta hai.
+  // Sort sirf current page ke grants par (API sort support kare to wahan bhejna better hai).
+  // Data aane par aur sort badalne par ek baar chalta hai.
   private sortCards(): void {
     this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
         case 'deadline':
-          return a.deadline.localeCompare(b.deadline);
+          return (a.deadline || FAR_DATE).localeCompare(b.deadline || FAR_DATE);
         case 'title':
           return a.title.localeCompare(b.title);
         default:
@@ -499,31 +544,39 @@ export class LeatestGrant implements OnInit {
     return !!this.detail?.ongoing;
   }
 
+  // Deadline me kitne din bache (negative = nikal chuki). Deadline nahi hai to null.
+  private daysLeft(g: GrantCardData): number | null {
+    const d = this.deadlineOf(g);
+    if (!d) return null;
+    return daysBetween(d, this.today);
+  }
+
   isClosingSoon(g: GrantCardData): boolean {
-    return !this.isOngoing() && daysBetween(this.deadlineOf(g) || this.today, this.today) <= 10;
+    if (this.isOngoing()) return false;
+    const left = this.daysLeft(g);
+    return left !== null && left >= 0 && left <= 10;
+  }
+
+  isClosed(g: GrantCardData): boolean {
+    if (this.isOngoing()) return false;
+    const left = this.daysLeft(g);
+    return left !== null && left < 0;
   }
 
   /* =====================================================
      MOBILE helper
      ===================================================== */
-  // Mobile/tablet: sidebar wala hi breakpoint (1000px)
+  // Mobile/tablet: SCSS ke breakpoint (900px) jaisa hi
   private get isMobile(): boolean {
     return (
       this.isBrowser &&
       typeof window !== 'undefined' &&
-      window.matchMedia('(max-width: 1000px)').matches
+      window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`).matches
     );
   }
 
   toggleFilters(): void {
     this.filtersOpen = !this.filtersOpen;
-  }
-
-  closeDetail(): void {
-    this.detailOpen = false;
-    if (this.isBrowser) {
-      setTimeout(() => window.scrollTo({ top: this.listScroll }), 0);
-    }
   }
 
   /* =====================================================
@@ -554,15 +607,14 @@ export class LeatestGrant implements OnInit {
 
   // Card click
   onSelect(g: GrantCardData): void {
-    // Mobile: preview/detail panel nahi, seedha full details page
+    // Mobile: preview panel nahi, seedha full details page
     if (this.isMobile) {
       this.onView(g);
       return;
     }
 
-    // Desktop: pehle jaisa right side preview panel
+    // Desktop: right side preview panel
     this.selectedId = g.id;
-    this.detailOpen = true;
     this.loadDetail(g);
   }
 
@@ -588,9 +640,16 @@ export class LeatestGrant implements OnInit {
     }
   }
 
+  // Mobile se desktop resize par detail load karo (error me baar-baar retry nahi)
   @HostListener('window:resize')
   onResize(): void {
-    if (!this.isMobile && this.selected && !this.detail && !this.detailLoading) {
+    if (
+      !this.isMobile &&
+      this.selected &&
+      !this.detail &&
+      !this.detailLoading &&
+      !this.detailError
+    ) {
       this.loadDetail(this.selected);
     }
   }

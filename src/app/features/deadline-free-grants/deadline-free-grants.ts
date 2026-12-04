@@ -12,7 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import { DeadlineFreeGrantApiItem, DropdownItem, GrantCardData } from '../../../datatype';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
@@ -70,13 +70,21 @@ export class DeadlineFreeGrant implements OnInit {
   // TODO: user ka IP kahin se lena (production se pehle zaroor badlo)
   private readonly userIp = '115.247.76.82';
 
-  // FIX: hardcoded ki jagah cookie se (login ke time save hua), ngOnInit me ek baar cache
+  // Cookie se (login ke time save hua), ngOnInit me ek baar cache
   private memberId = 0; // numeric id -> detail + bookmark API
   private memberKey = ''; // encrypted key -> list API
 
   private readonly tones = [
-    'blue', 'red', 'indigo', 'gold', 'pink',
-    'slate', 'green', 'purple', 'teal', 'orange',
+    'blue',
+    'red',
+    'indigo',
+    'gold',
+    'pink',
+    'slate',
+    'green',
+    'purple',
+    'teal',
+    'orange',
   ];
 
   /* =====================================================
@@ -90,10 +98,10 @@ export class DeadlineFreeGrant implements OnInit {
 
   // List
   cards: GrantCardData[] = [];
-  // FIX: getter ki jagah field (sort ek baar hota hai, har change detection me nahi)
+  // getter ki jagah field (sort ek baar hota hai, har change detection me nahi)
   pagedCards: GrantCardData[] = [];
   totalItems = 0;
-  // FIX: true se start, taaki SSR par empty state flash na ho
+  // true se start, taaki SSR par empty state flash na ho
   loading = true;
   error = '';
 
@@ -147,10 +155,38 @@ export class DeadlineFreeGrant implements OnInit {
 
   ngOnInit(): void {
     if (this.isBrowser) {
-      this.memberId = this.auth.getMemberId();
       this.memberKey = this.auth.getMemberKey();
-      this.loadGrants();
+
+      // memberId pehle resolve hoga, phir list load
+      // (taaki detail API ko sahi memberId jaye aur Saved status sahi aaye)
+      this.resolveMemberId()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.loadGrants());
     }
+  }
+
+  /* =====================================================
+     MEMBER ID (number) - auth se, nahi mila to cookie key decrypt karke
+     ===================================================== */
+  private resolveMemberId(): Observable<number> {
+    if (this.memberId) return of(this.memberId);
+
+    const fromAuth = this.auth.getMemberId();
+    if (fromAuth) {
+      this.memberId = fromAuth;
+      return of(fromAuth);
+    }
+
+    const key = this.memberKey || this.auth.getMemberKey();
+    if (!key) return of(0);
+
+    return this.api.decryptData(key).pipe(
+      map((res) => Number(res?.data) || 0),
+      tap((id) => {
+        if (id) this.memberId = id;
+      }),
+      catchError(() => of(0)),
+    );
   }
 
   /* =====================================================
@@ -181,11 +217,11 @@ export class DeadlineFreeGrant implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
           if (isDevMode() && res.grants?.length) {
             console.log('Deadline-free list item ke fields:', Object.keys(res.grants[0]));
           }
 
+          // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
           this.cards = (res.grants ?? []).map((g) => {
             const card = this.mapGrant(g);
 
@@ -198,7 +234,7 @@ export class DeadlineFreeGrant implements OnInit {
           });
           this.sortCards();
 
-          // FIX: 1 page ho to asli count dikhao, warna "Showing 3 of 10" aata tha
+          // 1 page ho to asli count dikhao, warna "Showing 3 of 10" aata tha
           const pages = res.pageCount ?? 0;
           this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
           this.loading = false;
@@ -624,11 +660,7 @@ export class DeadlineFreeGrant implements OnInit {
   }
 
   private saveGrant(g: GrantCardData): void {
-    const memberId = this.memberId;
-    if (!memberId) {
-      this.showToast('Please log in to save grants.', true);
-      return;
-    }
+    if (this.saving.has(g.id)) return;
 
     // Numeric id detail response se aati hai (is page me card ki id slug hai)
     const referenceId = this.referenceIds.get(g.id);
@@ -647,20 +679,30 @@ export class DeadlineFreeGrant implements OnInit {
     g.isFav = true; // turant UI me saved dikhao
     this.cdr.markForCheck();
 
-    this.api
-      .addBookmark({
-        memberId,
-        bookmarkId: 0,
-        referenceId,
-        recordType: 'Funding opportunity',
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) =>
+          memberId
+            ? this.api.addBookmark({
+                memberId,
+                bookmarkId: 0,
+                referenceId,
+                recordType: 'Funding opportunity',
+              })
+            : of(null),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (res) => {
           this.saving.delete(g.id);
 
-          // Success sirf successCode se maano. favoriteId optional hai.
-          if (res?.successCode === 1) {
+          // null = memberId mila hi nahi (user logged in nahi hai)
+          if (res === null) {
+            g.isFav = false;
+            this.showToast('Please log in to save grants.', true);
+          } else if (res.successCode === 1) {
+            // Success sirf successCode se maano. favoriteId optional hai.
             const favId = res.result?.favoriteId;
             if (favId) this.favoriteIds.set(g.id, favId);
             this.favKnown.set(g.id, true);
@@ -668,7 +710,7 @@ export class DeadlineFreeGrant implements OnInit {
             this.showToast(res.message || 'Saved successfully');
           } else {
             g.isFav = false; // server ne mana kiya to wapas
-            this.showToast(res?.message || 'Could not save this grant. Please try again.', true);
+            this.showToast(res.message || 'Could not save this grant. Please try again.', true);
           }
           this.cdr.markForCheck();
         },
@@ -763,8 +805,16 @@ export class DeadlineFreeGrant implements OnInit {
       });
   }
 
-  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai)
+  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai).
+  // Same toast 1.5 sec ke andar dobara na dikhe.
+  private lastToast = '';
+  private lastToastAt = 0;
   private showToast(msg: string, err = false): void {
+    const now = Date.now();
+    if (msg === this.lastToast && now - this.lastToastAt < 1500) return;
+    this.lastToast = msg;
+    this.lastToastAt = now;
+
     if (err) {
       this.noti.error(msg);
     } else {

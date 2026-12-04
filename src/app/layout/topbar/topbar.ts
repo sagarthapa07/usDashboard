@@ -12,7 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { TopbarMenuLink, TopbarUser } from '../../../datatype';
-import { ARTICLE_ROUTE_DETAIL, WEBINAR_ROUTE_DETAIL } from '../../core/mock-data';
+import { Auth } from '../../core/auth';
 
 import {
   MOCK_NOTIFICATION_COUNT,
@@ -23,6 +23,30 @@ import {
   TOPBAR_HOME_PATH,
   getGrantDetail,
 } from '../../core/mock-data';
+
+// Breadcrumb ka ek tukda. path hai to click karne par wahan jayega
+interface Crumb {
+  label: string;
+  path?: string;
+}
+
+// Beech ke crumbs ka link (jis label ka page nahi hota, usko yahan se ek page de diya)
+const CRUMB_LINKS: Record<string, string> = {
+  'Find Grants': '/latest',
+  'My Workspace': '/my-grants',
+  Resources: '/sample-proposals',
+  Alerts: '/funding-alerts',
+  Account: '/update-profile',
+  'Sample Proposals': '/sample-proposals',
+  EBooks: '/ebooks',
+  Articles: '/articles',
+  Webinars: '/webinars',
+  Courses: '/courses',
+  'My Invoices': '/my-invoices',
+};
+
+// Support page (naye tab me khulta hai)
+const HELP_URL = 'https://support.grantsforus.app/hc/en-us/requests/new';
 
 @Component({
   selector: 'app-topbar',
@@ -35,26 +59,29 @@ export class Topbar implements OnInit {
   @Input() pageName = MOCK_PAGE_NAME;
   @Input() notificationCount = MOCK_NOTIFICATION_COUNT;
   @Output() menuToggle = new EventEmitter<void>();
-  @Output() signOut = new EventEmitter<void>(); // parent me logout handle karna ho to
-
+  @Output() signOut = new EventEmitter<void>(); // parent me kuch extra karna ho to
 
   /* =====================================================
-     DATA: mock-data.ts se (baad me API se aayega)
+     DATA: naam + plan Auth se, baaki mock-data.ts se
      ===================================================== */
-  user: TopbarUser = MOCK_USER;
+  user: TopbarUser = { ...MOCK_USER };
   menuLinks: TopbarMenuLink[] = MOCK_USER_MENU_LINKS;
 
   // Breadcrumb ke tukde (Home ke baad wale)
-  crumbs: string[] = [MOCK_PAGE_NAME];
+  crumbs: Crumb[] = [{ label: MOCK_PAGE_NAME }];
 
   // Abhi kaun sa page khula hai (dropdown me active link dikhane ke liye)
   currentPath = '';
 
+  readonly helpUrl = HELP_URL;
+
   isUserMenuOpen = false;
+  searchText = '';
 
   constructor(
     private elementRef: ElementRef,
     private router: Router,
+    private auth: Auth,
   ) {
     // Page badalne par breadcrumb + active link badlo
     this.router.events
@@ -63,6 +90,17 @@ export class Topbar implements OnInit {
         takeUntilDestroyed(),
       )
       .subscribe((e) => this.setCrumbs((e as NavigationEnd).urlAfterRedirects));
+
+    // Login / refresh / page reload par user aate hi topbar update
+    this.auth.user$.pipe(takeUntilDestroyed()).subscribe((u) => {
+      if (!u) return;
+      this.user = {
+        ...this.user,
+        name: u.name,
+        initials: u.initials,
+        plan: u.plan || this.user.plan,
+      };
+    });
   }
 
   // Page khulte hi URL se breadcrumb set karo
@@ -74,36 +112,63 @@ export class Topbar implements OnInit {
     return url.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
   }
 
+  /* =====================================================
+     BREADCRUMB
+     1) Exact URL         : /latest              -> MOCK_PAGE_CRUMBS
+     2) Grant details     : /grant/:id           -> Find Grants > grant ka naam
+     3) Invoice details   : /invoice/:id         -> My Workspace > My Invoices > Invoice details
+     4) Baaki details     : /sample-proposal/3   -> list ke crumbs + "details"
+     5) Kuch na mile      : URL ka last hissa sundar bana ke
+     ===================================================== */
+  private resolveLabels(path: string): string[] | null {
+    // 1) Exact match
+    const exact = MOCK_PAGE_CRUMBS[path];
+    if (exact) return exact;
+
+    const parts = path.split('/').filter(Boolean);
+    const base = '/' + (parts[0] ?? '');
+
+    // 2) Grant details
+    if (base === '/grant' && parts.length > 1) {
+      const id = decodeURIComponent(parts[1]);
+      const d = getGrantDetail(id);
+      return ['Find Grants', d?.shortTitle ?? 'Grant Details'];
+    }
+
+    // 3) Invoice details
+    if (base === '/invoice' && parts.length > 1) {
+      return ['My Workspace', 'My Invoices', 'Invoice details'];
+    }
+
+    // 4) Article / Webinar / Course / Sample proposal / Ebook details
+    const baseCrumbs = MOCK_PAGE_CRUMBS[base];
+    if (baseCrumbs && parts.length > 1) {
+      const copy = [...baseCrumbs];
+      copy[copy.length - 1] = `${copy[copy.length - 1]} details`;
+      return copy;
+    }
+
+    // 5) Fallback
+    const last = parts[parts.length - 1];
+    if (!last) return null;
+    return [decodeURIComponent(last).replace(/-/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())];
+  }
+
   private setCrumbs(url: string): void {
     const path = this.cleanPath(url);
     this.currentPath = path;
+    this.searchText =
+      path === '/search' ? (this.router.parseUrl(url).queryParams['q'] ?? '') : this.searchText;
 
-    if (path === WEBINAR_ROUTE_DETAIL || path.startsWith(WEBINAR_ROUTE_DETAIL + '/')) {
-      this.crumbs = ['Resources', 'Webinars', 'Webinar details'];
-      return;
-    }
+    const labels = this.resolveLabels(path);
+    if (!labels) return;
 
-    const base = ARTICLE_ROUTE_DETAIL;
-    if (path === base || path.startsWith(base + '/')) {
-      this.crumbs = ['Resources', 'Articles', 'Article details'];
-      return;
-    }
-
-    let crumbs = MOCK_PAGE_CRUMBS[path];
-    if (!crumbs && path.startsWith('/grant/')) {
-      const id = decodeURIComponent(path.split('/')[2] ?? '');
-      const d = getGrantDetail(id);
-      crumbs = ['Find Grants', d?.shortTitle ?? 'Grant Details'];
-    }
-
-    if (!crumbs) {
-      const last = path.split('/').filter(Boolean).pop();
-      if (!last) return;
-      crumbs = [last.replace(/-/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())];
-    }
-
-    this.crumbs = crumbs;
-    this.pageName = crumbs[crumbs.length - 1];
+    this.crumbs = labels.map((label, i) => ({
+      label,
+      // Aakhri crumb (current page) par link nahi
+      path: i < labels.length - 1 ? CRUMB_LINKS[label] : undefined,
+    }));
+    this.pageName = labels[labels.length - 1];
   }
 
   /* ---------- Navigation ---------- */
@@ -130,11 +195,12 @@ export class Topbar implements OnInit {
     this.isUserMenuOpen = !this.isUserMenuOpen;
   }
 
-  /* Sign out click */
+  /* Logout: cookies + storage clear, token revoke, /login par redirect (sab Auth.logout me hai) */
   onSignOut(event: Event): void {
     event.preventDefault();
     this.isUserMenuOpen = false;
-    this.signOut.emit(); // TODO: logout logic (token hatao, /login par bhejo)
+    this.signOut.emit();
+    this.auth.logout();
   }
 
   /* Menu ke bahar click karne par dropdown band */
@@ -149,5 +215,12 @@ export class Topbar implements OnInit {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.isUserMenuOpen = false;
+  }
+
+  /* Enter dabane par full search page kholo */
+  onSearch(): void {
+    const q = this.searchText.trim();
+    if (!q) return;
+    this.router.navigate(['/search'], { queryParams: { q } });
   }
 }

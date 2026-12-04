@@ -10,12 +10,17 @@
   width: 360px;
   max-width: calc(100vw - 32px);
   pointer-events: none; /* sirf popup clickable, peeche ka page nahi */
+
+  /* Popup kitni der dikhta hai. Ye service ke auto-close time ke barabar hona chahiye. */
+  --notiDuration: 4s;
 }
 
 .noti {
   --accent: var(--successClr);
   --tint: var(--successBgClr);
 
+  position: relative;
+  overflow: hidden; /* timer line ke corners popup ke andar rahein */
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -40,6 +45,19 @@
   &.info {
     --accent: var(--primaryClr);
     --tint: var(--primaryLightClr);
+  }
+
+  /* Neeche ki timer line: primary color, time ke saath chhoti hoti jati hai */
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 4px;
+    background: var(--primaryClr);
+    transform-origin: left center;
+    animation: noti-timer var(--notiDuration) linear forwards;
   }
 }
 
@@ -106,6 +124,16 @@
   }
 }
 
+/* Line poori (100%) se 0 tak chhoti hoti hai */
+@keyframes noti-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @media (max-width: 900px) {
   .noti-wrap {
     right: 12px;
@@ -118,5 +146,10 @@
 @media (prefers-reduced-motion: reduce) {
   .noti {
     animation: none;
+
+    &::after {
+      animation: none;
+      display: none;
+    }
   }
 }

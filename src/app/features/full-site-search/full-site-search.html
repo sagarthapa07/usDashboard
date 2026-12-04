@@ -1,0 +1,236 @@
+<div class="lt-page" [class.detail-open]="detailOpen">
+  <!-- ============ HERO + SEARCH ============ -->
+  <section class="lt-hero">
+    <span class="lt-eyebrow">FUNDING OPPORTUNITIES FOR A STRONGER TOMORROW</span>
+    <h1>Search <span>Results</span></h1>
+    <p>
+      @if (query) {
+        Showing grants matching "{{ query }}". Open any grant to see its details.
+      } @else {
+        Search grants by keyword and open any grant to see its details.
+      }
+    </p>
+
+    <form class="lt-search" (submit)="$event.preventDefault(); onSearch()">
+      <div class="lt-search-box">
+        <i class="bi bi-search"></i>
+        <input
+          type="text"
+          name="q"
+          placeholder="Search grants, donors, or grant ID…"
+          [(ngModel)]="searchText"
+        />
+      </div>
+      <div class="lt-btns">
+        <app-buttons (click)="onSearch()">Search</app-buttons>
+        <app-buttons variant="outline" (click)="onReset()">Reset</app-buttons>
+      </div>
+    </form>
+  </section>
+
+  <!-- ============ LIST + DETAILS ============ -->
+  <div class="lt-split">
+    <!-- LEFT: Results -->
+    <section class="lt-list">
+      <div class="lt-list-head">
+        <div>
+          <h2>Grant Listings</h2>
+          <small>Showing {{ pagedCards.length }} of {{ totalItems }} results</small>
+        </div>
+
+        <select
+          aria-label="Sort by"
+          [ngModel]="sortKey"
+          (ngModelChange)="onSort($event)"
+          name="sort"
+        >
+          @for (o of sortOptions; track o.key) {
+            <option [value]="o.key">{{ o.label }}</option>
+          }
+        </select>
+      </div>
+
+      @if (!query) {
+        <div class="no-result">
+          <i class="bi bi-search"></i>
+          <span>Type a keyword above to search grants.</span>
+        </div>
+      } @else if (loading) {
+        <div class="no-result">
+          <i class="bi bi-hourglass-split"></i>
+          <span>Searching grants...</span>
+        </div>
+      } @else if (error) {
+        <div class="no-result">
+          <i class="bi bi-exclamation-circle"></i>
+          <span>{{ error }}</span>
+        </div>
+      } @else if (cards.length) {
+        <app-table
+          [grants]="pagedCards"
+          [selectedId]="selected?.id ?? null"
+          (select)="onSelect($event)"
+        ></app-table>
+      } @else {
+        <div class="no-result">
+          <i class="bi bi-inbox"></i>
+          <span>No results found for "{{ query }}". Try a different keyword.</span>
+        </div>
+      }
+
+      <app-pagination
+        [totalItems]="totalItems"
+        [pageSize]="pageSize"
+        [currentPage]="currentPage"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-pagination>
+    </section>
+
+    <!-- RIGHT: Details panel -->
+    @if (selected; as g) {
+      <aside class="lt-detail" id="lt-detail">
+        <button type="button" class="d-back" (click)="closeDetail()">
+          <i class="bi bi-arrow-left"></i> Back to results
+        </button>
+
+        <div class="d-head">
+          <span class="d-type">{{ detail?.type ?? g.type ?? 'Grant' }}</span>
+          @if (isOngoing()) {
+            <b class="d-status">● ONGOING</b>
+          } @else if (isExpired(g)) {
+            <b class="d-status soon">● EXPIRED</b>
+          } @else if (isClosingSoon(g)) {
+            <b class="d-status soon">● CLOSING SOON</b>
+          } @else {
+            <b class="d-status">● OPEN</b>
+          }
+          <app-buttons
+            class="d-save"
+            variant="outline"
+            size="sm"
+            [icon]="g.isFav ? 'bi-bookmark-fill' : 'bi-bookmark'"
+            (click)="toggleSave(g)"
+          >
+            {{ g.isFav ? 'Saved' : 'Save' }}
+          </app-buttons>
+        </div>
+
+        <h2>{{ g.title }}</h2>
+        <div class="d-by">
+          <b>{{ detail?.donor || g.donor }}</b> • Posted
+          {{ detail?.posted || g.posted | date: 'MMM d, y' }}
+        </div>
+
+        <div class="d-chips">
+          <span class="green">{{ detail?.amount ?? g.amount }}</span>
+          <span class="orange">
+            Deadline:
+            @if (isOngoing()) {
+              Ongoing
+            } @else {
+              {{ deadlineOf(g) | date: 'MMM d, y' }}
+            }
+          </span>
+          <span class="plain" [attr.title]="detail?.locationFull || null">
+            {{ detail?.locationLabel ?? g.state }}
+          </span>
+        </div>
+
+        <div class="d-sec">
+          <h4>Grant Intro</h4>
+          @if (detailLoading) {
+            <p class="d-loading"><i class="bi bi-hourglass-split"></i> Loading details...</p>
+          } @else if (detailError) {
+            <p class="d-loading">
+              Could not load details.
+              <button type="button" class="d-retry" (click)="retryDetail()">Retry</button>
+            </p>
+            @if (detailErrMsg) {
+              <p class="d-loading">
+                <small>{{ detailErrMsg }}</small>
+              </p>
+            }
+          } @else {
+            <p>{{ detail?.intro || g.description || g.title }}</p>
+          }
+        </div>
+
+        <div class="d-sec">
+          <h4>Funding</h4>
+          <dl>
+            <div>
+              <dt>Grant Range</dt>
+              <dd>{{ detail?.amount ?? g.amount }}</dd>
+            </div>
+            <div>
+              <dt>Grant Type</dt>
+              <dd>{{ detail?.type ?? g.type ?? 'Grant' }}</dd>
+            </div>
+            @if (detail?.duration) {
+              <div>
+                <dt>Duration</dt>
+                <dd>{{ detail?.duration }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+
+        <div class="d-sec">
+          <h4>Donor</h4>
+          <dl>
+            <div>
+              <dt>Donor Name</dt>
+              <dd>{{ detail?.donor || g.donor }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="d-sec">
+          <h4>Dates</h4>
+          <dl>
+            <div>
+              <dt>Deadline</dt>
+              <dd class="warn">
+                @if (isOngoing()) {
+                  Ongoing
+                } @else {
+                  {{ deadlineOf(g) | date: 'MMM d, y' }}
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Post Date</dt>
+              <dd>{{ detail?.posted || g.posted | date: 'MMM d, y' }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        @if (detail?.eligibility?.length) {
+          <div class="d-sec">
+            <h4>Eligibility</h4>
+            <ul>
+              @for (e of detail!.eligibility; track $index) {
+                <li>{{ e }}</li>
+              }
+            </ul>
+          </div>
+        } @else if (detail?.contentHtml) {
+          <div class="d-sec">
+            <h4>About this Grant</h4>
+            <div class="d-content" [innerHTML]="detail!.contentHtml"></div>
+          </div>
+        }
+
+        <div class="d-actions">
+          <app-buttons (click)="onView(g)">View Full Details →</app-buttons>
+          @if (detail?.linkUrl) {
+            <app-buttons variant="outline" icon="bi-box-arrow-up-right" (click)="onApply()">
+              Official Website
+            </app-buttons>
+          }
+        </div>
+      </aside>
+    }
+  </div>
+</div>

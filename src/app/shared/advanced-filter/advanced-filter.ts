@@ -1,8 +1,9 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AdvancedFilterValue, DropdownItem } from '../../../datatype';
+import { ADV_GRANT_SIZES, ADV_GRANT_TYPES } from '../../core/mock-data';
 
-type SectionKey = 'date' | 'states' | 'areas' | 'size' | 'donor';
+type SectionKey = 'date' | 'states' | 'areas' | 'size' | 'type' | 'donor';
 
 @Component({
   selector: 'app-advanced-filter',
@@ -17,17 +18,19 @@ export class AdvancedFilter {
   @Input() donors: DropdownItem[] = [];
 
   /* ----- Parent ko jayega ----- */
-  @Output() filterChange = new EventEmitter<AdvancedFilterValue>();
+  // Neeche ka Search button dabane par
+  @Output() searchClick = new EventEmitter<void>();
+  // Grant type checkbox badle to (sirf chips sync karne ke liye, API call nahi)
+  @Output() typesChange = new EventEmitter<string[]>();
+  // User ne date filter khud badla / clear kiya => parent "Closing in N days" band kar de
+  @Output() dateChange = new EventEmitter<void>();
 
-  /* Grant size ke options (label screen par, key filter me) */
-  grantSizes = [
-    { key: 'na', label: 'Not Available' },
-    { key: 'lt10k', label: 'Up to $10,000' },
-    { key: '10k-100k', label: '$10,000 to $100,000' },
-    { key: '100k-500k', label: '$100,000 to $500,000' },
-    { key: '500k-1m', label: '$500,000 to $1 million' },
-    { key: 'gt1m', label: 'More than $1 million' },
-  ];
+  /* Static options (key = wahi string jo API ko jati hai) */
+  grantSizes = ADV_GRANT_SIZES;
+  grantTypes = ADV_GRANT_TYPES;
+
+  /* Donor list bahut badi hai (~4000), ek baar me itni hi dikhao */
+  readonly donorLimit = 200;
 
   /* Kaunsa section khula hai */
   open: Record<SectionKey, boolean> = {
@@ -35,6 +38,7 @@ export class AdvancedFilter {
     states: true,
     areas: true,
     size: true,
+    type: true,
     donor: false,
   };
 
@@ -55,7 +59,12 @@ export class AdvancedFilter {
   }
 
   get filteredDonors(): DropdownItem[] {
-    return this.match(this.donors, this.donorSearch);
+    return this.match(this.donors, this.donorSearch).slice(0, this.donorLimit);
+  }
+
+  // Limit ki wajah se kitne donors abhi nahi dikh rahe
+  get donorHidden(): number {
+    return Math.max(0, this.match(this.donors, this.donorSearch).length - this.donorLimit);
   }
 
   /* ----- Har section me kitne selected hain (chhota count badge) ----- */
@@ -69,6 +78,7 @@ export class AdvancedFilter {
       this.filter.states.length +
       this.filter.areas.length +
       this.filter.grantSizes.length +
+      this.filter.grantTypes.length +
       this.filter.donors.length
     );
   }
@@ -81,7 +91,7 @@ export class AdvancedFilter {
     return list.includes(id);
   }
 
-  /* Checkbox tick / untick */
+  /* Checkbox tick / untick (sirf draft, API call nahi) */
   toggleItem(list: (string | number)[], id: string | number): void {
     const i = list.indexOf(id);
     if (i >= 0) {
@@ -89,7 +99,6 @@ export class AdvancedFilter {
     } else {
       list.push(id);
     }
-    this.emitChange();
   }
 
   toggleSize(key: string): void {
@@ -100,22 +109,77 @@ export class AdvancedFilter {
     } else {
       list.push(key);
     }
-    this.emitChange();
   }
 
+  toggleType(key: string): void {
+    const list = this.filter.grantTypes;
+    const i = list.indexOf(key);
+    if (i >= 0) {
+      list.splice(i, 1);
+    } else {
+      list.push(key);
+    }
+    this.typesChange.emit([...list]);
+  }
+
+  /* ----- Date inputs (user khud badle to parent ko batao) ----- */
   setDateBy(value: string): void {
     this.filter.dateBy = value;
-    this.emitChange();
+    this.dateChange.emit();
   }
 
   setFrom(value: string): void {
     this.filter.from = value;
-    this.emitChange();
+    this.dateChange.emit();
   }
 
   setTo(value: string): void {
     this.filter.to = value;
-    this.emitChange();
+    this.dateChange.emit();
+  }
+
+  /* ----- Parent yahan se draft padhta / badalta hai ----- */
+  // Abhi ka selection (copy)
+  snapshot(): AdvancedFilterValue {
+    return {
+      ...this.filter,
+      states: [...this.filter.states],
+      areas: [...this.filter.areas],
+      grantSizes: [...this.filter.grantSizes],
+      grantTypes: [...this.filter.grantTypes],
+      donors: [...this.filter.donors],
+    };
+  }
+
+  // Upar ke type chip se aaya selection
+  setGrantTypes(keys: string[]): void {
+    this.filter.grantTypes = [...keys];
+  }
+
+  // "Closing in N days" se: dateBy + from + to ek saath set (event emit nahi hota)
+  setDateRange(dateBy: string, from: string, to: string): void {
+    this.filter.dateBy = dateBy;
+    this.filter.from = from;
+    this.filter.to = to;
+  }
+
+  // Sirf date filter saaf karo (event emit nahi hota)
+  clearDates(): void {
+    this.filter.dateBy = 'post';
+    this.filter.from = '';
+    this.filter.to = '';
+  }
+
+  // Saved search lagate waqt poora filter set karna
+  setFilter(v: AdvancedFilterValue): void {
+    this.filter = {
+      ...v,
+      states: [...(v.states ?? [])],
+      areas: [...(v.areas ?? [])],
+      grantSizes: [...(v.grantSizes ?? [])],
+      grantTypes: [...(v.grantTypes ?? [])],
+      donors: [...(v.donors ?? [])],
+    };
   }
 
   clearAll(): void {
@@ -123,17 +187,8 @@ export class AdvancedFilter {
     this.stateSearch = '';
     this.areaSearch = '';
     this.donorSearch = '';
-    this.emitChange();
-  }
-
-  private emitChange(): void {
-    this.filterChange.emit({
-      ...this.filter,
-      states: [...this.filter.states],
-      areas: [...this.filter.areas],
-      grantSizes: [...this.filter.grantSizes],
-      donors: [...this.filter.donors],
-    });
+    this.typesChange.emit([]);
+    this.dateChange.emit();
   }
 
   private match(list: DropdownItem[], q: string): DropdownItem[] {
@@ -142,6 +197,15 @@ export class AdvancedFilter {
   }
 
   private emptyFilter(): AdvancedFilterValue {
-    return { dateBy: 'post', from: '', to: '', states: [], areas: [], grantSizes: [], donors: [] };
+    return {
+      dateBy: 'post',
+      from: '',
+      to: '',
+      states: [],
+      areas: [],
+      grantSizes: [],
+      grantTypes: [],
+      donors: [],
+    };
   }
 }

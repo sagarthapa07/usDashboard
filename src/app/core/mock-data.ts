@@ -99,8 +99,28 @@ import {
   PdfViewerText,
   ResourceDetailText,
   DownloadRequestText,
+  GrantTypeOption,
+  PublicNavLink,
+  HomeHero,
+  HomeHeroPanel,
+  HomeJourneyStep,
+  HomeSectionHead,
+  HomeFeature,
+  HomeWhy,
+  HomeAudience,
+  HomeStep,
+  HomeMembership,
+  HomeFaq,
+  HomeCta,
+  PublicFooterInfo,
+  PremiumHero,
+  PremiumTab,
+  PremiumPageText,
+  PricingPlan,
+  PricingRow,
+  PricingHead,
+  PricingCompareText,
 } from '../../datatype';
-import { SampleProposals } from '../features/sample-proposal/sample-proposal';
 
 const toItems = (names: string[]): DropdownItem[] => names.map((n) => ({ id: n, name: n }));
 
@@ -629,6 +649,8 @@ export const MOCK_MAIN_MENU: MenuEntry[] = [
   { type: 'link', label: 'Donor Search', key: 'dnr', icon: 'bi-bank' },
   { type: 'link', label: 'Advanced Search', key: 'adv', icon: 'bi-search' },
   { type: 'drill', label: 'Alerts', panel: 'alerts', icon: 'bi-bell', badge: 3 },
+  { type: 'link', label: 'Grant by States/Counties', key: 'states-counties', icon: 'bi-geo-alt' },
+  { type: 'link', label: 'Grant by Insular Areas', key: 'insular-areas', icon: 'bi-flag' },
 
   { type: 'label', label: 'My Workspace' },
   { type: 'link', label: 'My Grants', key: 'mg', icon: 'bi-clipboard' },
@@ -667,6 +689,8 @@ export const MOCK_PANELS: Panel[] = [
       { key: 'org', label: 'Grants for Organizations' },
       { key: 'biz', label: 'Grants for Businesses' },
       { key: 'ind', label: 'Grants for Individuals' },
+      { key: 'states-counties', label: 'Grant by States/Counties' },
+      { key: 'insular-areas', label: 'Grant by Insular Areas' },
     ],
   },
   {
@@ -1022,6 +1046,9 @@ export const MENU_ROUTES: Record<string, string> = {
   art: '/articles',
   web: '/webinars',
   crs: '/courses',
+  'states-counties': '/grants/states-counties',
+  'insular-areas': '/grants/insular-areas',
+  map: '/grants/map',
 };
 
 // Topbar me dikhne wala page ka naam (URL => title)
@@ -1055,6 +1082,9 @@ export const MOCK_PAGE_TITLES: Record<string, string> = {
   '/webinar': 'Webinar',
   '/courses': 'Courses',
   '/course': 'Course',
+  '/grants/states-counties': 'Grants by States / Counties',
+  '/grants/insular-areas': 'Grants by Insular Areas',
+  '/grants/map': 'Grants Map',
 };
 
 /* =====================================================
@@ -1093,6 +1123,10 @@ export const MOCK_PAGE_CRUMBS: Record<string, string[]> = {
   '/webinar': ['Resources', 'Webinars', 'Webinar'],
   '/courses': ['Resources', 'Courses'],
   '/course': ['Resources', 'Courses', 'Course'],
+  '/grants/states-counties': ['Find Grants', 'States / Counties'],
+  '/grants/insular-areas': ['Find Grants', 'Insular Areas'],
+  '/grants/map': ['Find Grants', 'Grants Map'],
+  '/search': ['Search Results'],
 };
 
 /* =====================================================
@@ -3121,14 +3155,22 @@ export const ADV_DATE_BY: DateByOption[] = [
 /* mock data file me purana ADV_GRANT_SIZES isse REPLACE karo
    (keys tumhare AdvancedFilter component ke grantSizes se match karti hain) */
 export const ADV_GRANT_SIZES: GrantSizeOption[] = [
-  { key: 'na', label: 'Not Available', min: 0, max: 0, unknown: true },
-  { key: 'lt10k', label: 'Up to $10,000', min: 0, max: 10000 },
-  { key: '10k-100k', label: '$10,000 to $100,000', min: 10000, max: 100000 },
-  { key: '100k-500k', label: '$100,000 to $500,000', min: 100000, max: 500000 },
-  { key: '500k-1m', label: '$500,000 to $1 million', min: 500000, max: 1000000 },
-  { key: 'gt1m', label: 'More than $1 million', min: 1000000, max: Infinity },
+  { key: 'Less than $1000', label: 'Less than $1000', min: 0, max: 1_000 },
+  { key: '$1000 to $10,000', label: '$1000 to $10,000', min: 1_000, max: 10_000 },
+  { key: '$10,000 to $100,000', label: '$10,000 to $100,000', min: 10_000, max: 100_000 },
+  { key: '$100,000 to $500,000', label: '$100,000 to $500,000', min: 100_000, max: 500_000 },
+  { key: '$500,000 to $1 million', label: '$500,000 to $1 million', min: 500_000, max: 1_000_000 },
+  { key: 'More than $1 million', label: 'More than $1 million', min: 1_000_000, max: Infinity },
 ];
-// ADV_DATE_BY, ADV_MULTI_FILTERS ab use nahi hote, chaaho to hata do.
+
+export const ADV_GRANT_TYPES: GrantTypeOption[] = [
+  { key: 'Awards, Prizes and Challenges', label: 'Awards, Prizes and Challenges' },
+  { key: 'Events', label: 'Events' },
+  { key: 'Scholarship', label: 'Scholarship' },
+  { key: 'Grant', label: 'Grant' },
+  { key: 'Training', label: 'Training' },
+  { key: 'Fellowship', label: 'Fellowship' },
+];
 
 export const ADV_MULTI_FILTERS: MultiFilterConfig[] = [
   { key: 'states', label: 'State', placeholder: 'All states', icon: 'bi-geo-alt' },
@@ -3142,8 +3184,8 @@ export const ADV_SORT_OPTIONS: SortOption[] = [
   { key: 'title', label: 'Title: A to Z' },
 ];
 
-export const ADV_PAGE_SIZE = 10;
-export const ADV_PAGE_SIZES = [10, 25, 50, 100];
+export const ADV_PAGE_SIZE = 12;
+export const ADV_PAGE_SIZES = [12, 15, 25, 50, 100];
 export const ADV_CLOSING_SOON_DAYS = 30;
 
 /* ----- Bahut saara dummy data (auto-generate, 96 grants) ----- */
@@ -3183,6 +3225,17 @@ const ADV_TYPES: NonNullable<GrantCardData['type']>[] = [
   'Scholarship',
   'Program',
 ];
+/* Advance Search ke upar ke chips (key = filter ke checkbox wali key, wahi API ko jati hai) */
+export const ADV_TYPE_CHIPS: { key: string; label: string; icon: string }[] = [
+  { key: 'all', label: 'All Types', icon: 'bi-grid' },
+  { key: 'Grant', label: 'Grants', icon: 'bi-currency-dollar' },
+  { key: 'Fellowship', label: 'Fellowships', icon: 'bi-mortarboard' },
+  { key: 'Scholarship', label: 'Scholarships', icon: 'bi-book' },
+  { key: 'Training', label: 'Training', icon: 'bi-easel' },
+  { key: 'Events', label: 'Events', icon: 'bi-calendar-event' },
+  { key: 'Awards, Prizes and Challenges', label: 'Awards & Prizes', icon: 'bi-trophy' },
+];
+
 const ADV_ICONS = [
   'bi-geo-alt',
   'bi-heart',
@@ -5314,7 +5367,6 @@ export const PAYMENT_PAGE_TEXT: PaymentPageText = {
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_STRONG_LENGTH = 12;
-export const PASSWORD_DEMO_DELAY = 900;
 export const PASSWORD_RESET_COOLDOWN = 30;
 export const PASSWORD_TOAST_MS = 3000;
 
@@ -5343,8 +5395,8 @@ export const PASSWORD_RULES: PasswordRule[] = [
 
 // Real app me ye user ki info API se aayegi
 export const MOCK_PASSWORD_INFO: PasswordInfo = {
-  lastChanged: '2026-06-04',
-  email: 'vinay.kd@hopebridge.org',
+  lastChanged: '',
+  email: '',
 };
 
 export const PASSWORD_PAGE_TEXT: PasswordPageText = {
@@ -5352,14 +5404,13 @@ export const PASSWORD_PAGE_TEXT: PasswordPageText = {
   subtitle: 'Choose a password you do not use anywhere else. All fields are required.',
   forgotBtn: 'Forgot your current password?',
   capsText: 'Caps Lock is on',
-  signOutTitle: 'Sign out of other devices',
-  signOutSub: 'Anyone using your old password on another device will need to sign in again.',
   saveBtn: 'Update password',
   savingBtn: 'Updating',
   lastChangedLabel: 'Last changed',
   neverChanged: 'Never',
   rulesTitle: 'Your new password needs',
   tipsTitle: 'Staying safe',
+  sessionError: 'Your session has expired. Please sign in again.',
   tips: [
     'Three or four random words, like a short sentence, is easier to remember and harder to guess than a clever single word.',
     'GrantsforUS will never ask for your password by email or chat.',
@@ -5368,7 +5419,6 @@ export const PASSWORD_PAGE_TEXT: PasswordPageText = {
   match: 'Passwords match.',
   genericError: 'Could not update your password. Try again.',
   toastDone: 'Password updated.',
-  toastDoneOthers: 'Password updated. Other devices were signed out.',
   fpTitle: 'Reset your password by email',
   fpTextBefore: 'If you cannot remember your current password, we will email a reset link to',
   fpTextAfter:
@@ -5383,6 +5433,11 @@ export const PASSWORD_PAGE_TEXT: PasswordPageText = {
   fpResendIn: 'Resend in',
   fpDone: 'Done',
   fpError: 'Could not send the link. Try again in a moment.',
+  currentRequired: 'Enter your current password.',
+  rulesNotMet: 'Your new password does not meet all the requirements listed on the right.',
+  confirmRequired: 'Confirm your new password.',
+  signOutTitle: 'Sign out of other devices',
+  signOutSub: 'You will be logged out everywhere else after changing your password.',
 };
 
 /* =====================================================
@@ -7671,3 +7726,506 @@ export const SP_REQUEST_TEXT: DownloadRequestText = {
   note: 'Sample proposals can only be downloaded through your Download List, within your plan limit.',
   noteFull: 'You have used all your downloads. New downloads open in your next plan period.',
 };
+
+/* =====================================================
+   36. PUBLIC HOME PAGE (login ke bahar) ka data
+   ===================================================== */
+export const PUBLIC_NAV: PublicNavLink[] = [
+  { label: 'Home', path: '/' },
+  { label: 'Premium Features', path: '/premium-features' },
+  { label: 'Pricing', path: '/pricing' },
+];
+
+export const PUBLIC_SIGNIN_LABEL = 'Sign in';
+export const PUBLIC_DASHBOARD_LABEL = 'Dashboard'; // login hone par button ye dikhayega
+
+export const HOME_HERO: HomeHero = {
+  eyebrow: 'Your next opportunity starts here',
+  titleStart: 'Find the funding to',
+  titleAccent: 'move your mission forward.',
+  text: 'Discover US grants, connect with funding opportunities and build stronger applications — all in one dedicated workspace.',
+  primaryBtn: 'Become a member',
+  primaryLink: '/pricing',
+  secondaryBtn: 'Explore premium features',
+  secondaryLink: '/premium-features',
+  audience: 'For nonprofits · Businesses · Individuals',
+};
+
+export const HOME_HERO_PANEL: HomeHeroPanel = {
+  head: 'Your funding journey',
+  heading: 'What would you like to fund?',
+  search: 'Community development projects',
+  tiles: [
+    { icon: 'bi-search', label: 'Discover grants' },
+    { icon: 'bi-calendar3', label: 'Plan deadlines' },
+    { icon: 'bi-star', label: 'Save opportunities' },
+  ],
+  line: 'Explore funding by your interests',
+  floatTop: 'AI-assisted discovery',
+  floatBottom: 'Your research, organized',
+  caption: 'Illustrative product experience',
+};
+
+export const HOME_JOURNEY: HomeJourneyStep[] = [
+  { no: '01', title: 'Discover', sub: 'Find relevant funding' },
+  { no: '02', title: 'Plan', sub: 'Track deadlines and alerts' },
+  { no: '03', title: 'Prepare', sub: 'Learn and build applications' },
+];
+
+export const HOME_FEATURES_HEAD: HomeSectionHead = {
+  eyebrow: 'Built for your funding journey',
+  title: 'Everything you need to take the next step',
+  text: 'Explore the tools that help you discover, plan and prepare.',
+};
+
+export const HOME_FEATURES_BTN = {
+  label: 'Explore all premium features',
+  link: '/premium-features',
+};
+
+// Home par sirf ye 6 dikhte hain. (Premium Features page me baaki bhi add kar sakte ho)
+export const HOME_FEATURES: HomeFeature[] = [
+  {
+    key: 'ai',
+    category: 'Discover',
+    icon: 'bi-stars',
+    title: 'AI-powered grant discovery',
+    text: 'Describe your initiative, the community you serve and the kind of support you need. AI-assisted discovery helps you explore opportunities without starting with a complicated set of keywords.',
+    points: [
+      'Describe your project',
+      'Explore relevant opportunities',
+      'Refine your funding search',
+    ],
+    benefit: 'Spend less time figuring out what to search for.',
+    art: 0,
+  },
+  {
+    key: 'search',
+    category: 'Discover',
+    icon: 'bi-search',
+    title: 'Advanced grant search',
+    text: 'Narrow your research using location, thematic area, dates and opportunity type. Instead of reviewing every listing, build a focused search around the needs of your organization.',
+    points: ['State and topic filters', 'Opportunity types', 'Date-based discovery'],
+    benefit: 'Focus on grants that fit your mission.',
+    art: 1,
+  },
+  {
+    key: 'map',
+    category: 'Discover',
+    icon: 'bi-geo-alt',
+    title: 'Interactive grants map',
+    text: 'Explore opportunities geographically and understand where funding is available. Use the map as a starting point for research in the states where your programs operate.',
+    points: ['Explore US states', 'Regional discovery', 'Location-based research'],
+    benefit: 'Identify funding in the places you serve.',
+    art: 2,
+  },
+  {
+    key: 'calendar',
+    category: 'Plan',
+    icon: 'bi-calendar3',
+    title: 'Deadline calendar',
+    text: 'Organize your funding research around upcoming closing dates. Switch between calendar, list and grid views to identify priorities and allocate preparation time.',
+    points: ['Calendar view', 'List and grid views', 'Upcoming deadlines'],
+    benefit: 'Plan applications around important dates.',
+    art: 0,
+  },
+  {
+    key: 'alerts',
+    category: 'Plan',
+    icon: 'bi-bell',
+    title: 'Personalized funding alerts',
+    text: 'Choose up to 10 states and 10 thematic areas to tailor your daily email digest. Stay informed about opportunities relevant to your interests without repeating the same search every day.',
+    points: ['Up to 10 states', 'Up to 10 thematic areas', 'Daily email digest'],
+    benefit: 'Keep relevant opportunities on your radar.',
+    art: 1,
+  },
+  {
+    key: 'proposals',
+    category: 'Learn',
+    icon: 'bi-journal-text',
+    title: 'Sample proposals',
+    text: 'Explore proposal examples by topic to understand how funding requests can be structured. Use the examples as learning references while developing an application specific to your project.',
+    points: ['Topic-based examples', 'PDF download list', 'Proposal structure'],
+    benefit: 'Learn how to structure your next application.',
+    art: 3,
+  },
+];
+
+export const HOME_WHY: HomeWhy = {
+  eyebrow: 'Why GrantsforUS',
+  title: 'Spend more time on your mission, less time searching.',
+  paragraphs: [
+    'Funding research can involve reviewing multiple sources, tracking deadlines and gathering application resources. GrantsforUS brings these activities together so you can move from discovery to preparation with a clearer plan.',
+    'Explore opportunities by location and focus area, keep useful research organized, and develop your skills with practical learning resources.',
+  ],
+  btn: 'Discover the toolkit',
+  link: '/premium-features',
+  points: [
+    {
+      title: '01 / Discover with purpose',
+      text: 'Focus your research on opportunities aligned with your project.',
+    },
+    {
+      title: '02 / Stay prepared',
+      text: 'Use deadline views and personalized alerts to plan ahead.',
+    },
+    {
+      title: '03 / Build confidence',
+      text: 'Learn from proposal examples, videos and educational resources.',
+    },
+  ],
+};
+
+export const HOME_AUDIENCE_HEAD: HomeSectionHead = {
+  eyebrow: 'Who it is for',
+  title: 'Funding research for different ambitions',
+  text: 'Explore opportunities that suit your goals. Always check the eligibility criteria of each grant.',
+};
+
+export const HOME_AUDIENCE: HomeAudience[] = [
+  {
+    label: '01 / Nonprofits',
+    title: 'Strengthen your community impact',
+    text: 'Research funding for programs, services and community initiatives, and prepare for upcoming application deadlines.',
+  },
+  {
+    label: '02 / Businesses',
+    title: 'Explore opportunities for growth',
+    text: 'Identify relevant funding opportunities for your business goals and review eligibility before applying.',
+  },
+  {
+    label: '03 / Individuals',
+    title: 'Move your ideas forward',
+    text: 'Explore grants related to your interests and use learning resources to understand the application process.',
+  },
+];
+
+export const HOME_STEPS_HEAD: HomeSectionHead = {
+  eyebrow: 'How it works',
+  title: 'From your first search to your next application',
+};
+
+export const HOME_STEPS: HomeStep[] = [
+  {
+    no: '01',
+    title: 'Define your goals',
+    text: 'Identify the project, location and funding interests that matter to you.',
+  },
+  {
+    no: '02',
+    title: 'Discover opportunities',
+    text: 'Explore AI-assisted discovery, search filters and the grants map.',
+  },
+  {
+    no: '03',
+    title: 'Organize your research',
+    text: 'Save useful opportunities and review deadlines and alerts.',
+  },
+  {
+    no: '04',
+    title: 'Prepare your application',
+    text: 'Explore sample proposals and learning resources before applying.',
+  },
+];
+
+export const HOME_MEMBERSHIP: HomeMembership = {
+  eyebrow: 'Membership',
+  title: 'Start exploring. Unlock more when you are ready.',
+  text: 'Browse grants with the free plan or explore membership for advanced discovery, customized alerts and additional resources.',
+  btn: 'Compare plans',
+  link: '/pricing',
+  planName: 'Member',
+  price: '$9.99',
+  per: '/ month',
+  planText: 'Advanced search, personalized alerts and an ad-free experience.',
+  planBtn: 'See membership details',
+};
+
+export const HOME_FAQ_TITLE = 'Frequently asked questions';
+
+export const HOME_FAQ: HomeFaq[] = [
+  {
+    q: 'What is GrantsforUS?',
+    a: 'A platform for discovering US funding opportunities and accessing grant research and learning tools.',
+  },
+  {
+    q: 'Can I explore grants for free?',
+    a: 'Yes. The free plan includes grant viewing and random grant alerts.',
+  },
+  {
+    q: 'Does membership guarantee funding?',
+    a: 'No. Funding decisions are made by the relevant funders. Review eligibility and application requirements before applying.',
+  },
+  {
+    q: 'How do personalized alerts work?',
+    a: 'Members can select up to 10 states and 10 thematic areas for a daily email digest.',
+  },
+];
+
+export const HOME_CTA: HomeCta = {
+  title: 'Make your next funding search count.',
+  text: 'Choose the membership that works for you.',
+  btn: 'View membership plans',
+  link: '/pricing',
+};
+
+export const PUBLIC_FOOTER: PublicFooterInfo = {
+  brand: 'GrantsforUS',
+  about: 'Grow with Grants. Discover funding opportunities across the United States.',
+  copyright:
+    'All rights reserved © FUNDSFORNGOS, LLC. Information is provided for informational purposes without warranty.',
+  quickTitle: 'Quick links',
+  quickLinks: [
+    { label: 'Home', path: '/' },
+    { label: 'Pricing', path: '/pricing' },
+    { label: 'Features', path: '/premium-features' },
+  ],
+  contactTitle: 'Contact us',
+  addressLines: [
+    'FUNDSFORNGOS, LLC',
+    '140 Broadway, 46th Floor',
+    'New York, NY 10005',
+    'United States',
+  ],
+  supportLabel: 'Support',
+  bottom: '© GrantsforUS · FUNDSFORNGOS, LLC',
+  helpLabel: 'Help',
+  supportTitle: 'Support',
+  supportText: 'Have a question about GrantsforUS? Reach out to us and we will get back to you.',
+  supportEmail: 'support@fundsforngos.com',
+  supportPhone: '+1 855 866 2396',
+  closeBtn: 'Close',
+};
+/* =====================================================
+   37. PREMIUM FEATURES page ka data
+   ===================================================== */
+export const PREMIUM_HERO: PremiumHero = {
+  eyebrow: 'The premium experience',
+  titleStart: 'More than a grant database.',
+  titleAccent: 'Your funding toolkit.',
+  text: 'Discover powerful search tools, personalized alerts, learning resources and a workspace built around your funding journey.',
+  btn: 'Explore membership',
+  link: '/pricing',
+};
+
+export const PREMIUM_PAGE_TEXT: PremiumPageText = {
+  title: 'Explore premium features',
+  countText: '{count} tools to support your journey',
+};
+
+// Naya tab chahiye? Yahan ek line add karo (aur HomeFeature.category type me naam)
+export const PREMIUM_TABS: PremiumTab[] = [
+  { key: 'All', label: 'All' },
+  { key: 'Discover', label: 'Discover' },
+  { key: 'Plan', label: 'Plan' },
+  { key: 'Learn', label: 'Learn' },
+  { key: 'Organize', label: 'Organize' },
+];
+
+export const PREMIUM_FEATURES: HomeFeature[] = [
+  {
+    key: 'ai',
+    category: 'Discover',
+    icon: 'bi-stars',
+    title: 'AI-powered grant discovery',
+    text: 'Describe your initiative, the community you serve and the kind of support you need. AI-assisted discovery helps you explore opportunities without starting with a complicated set of keywords.',
+    points: [
+      'Describe your project',
+      'Explore relevant opportunities',
+      'Refine your funding search',
+    ],
+    benefit: 'Spend less time figuring out what to search for.',
+    art: 0,
+  },
+  {
+    key: 'search',
+    category: 'Discover',
+    icon: 'bi-search',
+    title: 'Advanced grant search',
+    text: 'Narrow your research using location, thematic area, dates and opportunity type. Instead of reviewing every listing, build a focused search around the needs of your organization.',
+    points: ['State and topic filters', 'Opportunity types', 'Date-based discovery'],
+    benefit: 'Focus on grants that fit your mission.',
+    art: 1,
+  },
+  {
+    key: 'map',
+    category: 'Discover',
+    icon: 'bi-geo-alt',
+    title: 'Interactive grants map',
+    text: 'Explore opportunities geographically and understand where funding is available. Use the map as a starting point for research in the states where your programs operate.',
+    points: ['Explore US states', 'Regional discovery', 'Location-based research'],
+    benefit: 'Identify funding in the places you serve.',
+    art: 2,
+  },
+  {
+    key: 'latest',
+    category: 'Discover',
+    icon: 'bi-arrow-up-right-circle',
+    title: 'Latest grants',
+    text: 'Keep up with newly published funding opportunities. Review funding ranges, donors and deadlines together, then investigate the opportunities that align with your work.',
+    points: ['New opportunities', 'Funding ranges', 'Donor and deadline details'],
+    benefit: 'Review key details without leaving the listing.',
+    art: 3,
+  },
+  {
+    key: 'calendar',
+    category: 'Plan',
+    icon: 'bi-calendar3',
+    title: 'Deadline calendar',
+    text: 'Organize your funding research around upcoming closing dates. Switch between calendar, list and grid views to identify priorities and allocate preparation time.',
+    points: ['Calendar view', 'List and grid views', 'Upcoming deadlines'],
+    benefit: 'Plan applications around important dates.',
+    art: 0,
+  },
+  {
+    key: 'alerts',
+    category: 'Plan',
+    icon: 'bi-bell',
+    title: 'Personalized funding alerts',
+    text: 'Choose up to 10 states and 10 thematic areas to tailor your daily email digest. Stay informed about opportunities relevant to your interests without repeating the same search every day.',
+    points: ['Up to 10 states', 'Up to 10 thematic areas', 'Daily email digest'],
+    benefit: 'Keep relevant opportunities on your radar.',
+    art: 1,
+  },
+  {
+    key: 'donors',
+    category: 'Discover',
+    icon: 'bi-bank',
+    title: 'Donor search',
+    text: 'Research potential funders by country and focus area. Save useful donor profiles and build a reference list for future funding research and outreach planning.',
+    points: ['Country filters', 'Areas of interest', 'Saved donor profiles'],
+    benefit: 'Build a focused list of potential funders.',
+    art: 2,
+  },
+  {
+    key: 'proposals',
+    category: 'Learn',
+    icon: 'bi-journal-text',
+    title: 'Sample proposals',
+    text: 'Explore proposal examples by topic to understand how funding requests can be structured. Use the examples as learning references while developing an application specific to your project.',
+    points: ['Topic-based examples', 'PDF download list', 'Proposal structure'],
+    benefit: 'Learn how to structure your next application.',
+    art: 3,
+  },
+  {
+    key: 'videos',
+    category: 'Learn',
+    icon: 'bi-play-circle',
+    title: 'Training videos',
+    text: 'Build practical knowledge through recorded training on fundraising, proposal writing and NGO management. Revisit relevant topics as you prepare your next funding application.',
+    points: ['Fundraising', 'Proposal writing', 'NGO management'],
+    benefit: 'Build practical skills at your own pace.',
+    art: 0,
+  },
+  {
+    key: 'webinars',
+    category: 'Learn',
+    icon: 'bi-camera-video',
+    title: 'Webinars',
+    text: 'Explore live and recorded expert-led sessions covering fundraising and related topics. Learn new approaches and apply relevant ideas to your own funding strategy.',
+    points: ['Live sessions', 'Recorded webinars', 'Practical learning'],
+    benefit: 'Learn practical approaches to fundraising.',
+    art: 1,
+  },
+  {
+    key: 'library',
+    category: 'Learn',
+    icon: 'bi-book',
+    title: 'Articles, eBooks & courses',
+    text: 'Explore a library of guides, insights and educational resources. Develop a stronger understanding of funding research and application preparation at your own pace.',
+    points: ['Articles and guides', 'eBooks', 'Courses'],
+    benefit: 'Strengthen your funding knowledge.',
+    art: 2,
+  },
+  {
+    key: 'workspace',
+    category: 'Organize',
+    icon: 'bi-star',
+    title: 'Personal workspace',
+    text: 'Keep important research in one organized place. Return to favorite grants, saved searches, archived opportunities and downloads as your funding priorities evolve.',
+    points: ['Favorites and saved searches', 'Archived grants', 'Downloads'],
+    benefit: 'Return to important opportunities when you need them.',
+    art: 3,
+  },
+];
+
+/* =====================================================
+   38. PRICING page ka data
+   ===================================================== */
+export const PRICING_HEAD: PricingHead = {
+  crumbHome: 'Home',
+  crumbCurrent: 'Pricing',
+  eyebrow: 'Membership plans',
+  title: 'Choose the right plan for you',
+  text: 'Start exploring for free, or unlock the complete funding toolkit with membership.',
+};
+
+// Button ka link: abhi login page. Signup / checkout ka route ban jaye to yahan badal dena
+export const PRICING_PLANS: PricingPlan[] = [
+  {
+    key: 'free',
+    name: 'Free',
+    tagline: 'Start exploring grant opportunities.',
+    price: '$0',
+    per: '/ month',
+    features: ['Supported by ads', 'View grants', 'Random grant alerts'],
+    btn: 'Select Free',
+    link: '/login',
+  },
+  {
+    key: 'member',
+    name: 'Member',
+    tagline: 'Find relevant grants with advanced tools.',
+    price: '$9.99',
+    per: '/ month',
+    features: [
+      'A clean & ad-free experience',
+      'View grants',
+      'Customized grant alerts',
+      'Search grants',
+      'Customer support',
+      'AI-powered grant discovery',
+      'Advanced search and grants map',
+      'Deadline calendar and personalized alerts',
+      'Donor search and learning resources',
+      'Personal workspace and saved opportunities',
+    ],
+    btn: 'Become a member',
+    link: '/login',
+    popular: true,
+    ribbon: 'Popular',
+  },
+];
+
+export const PRICING_COMPARE: PricingCompareText = {
+  title: 'Compare plan features',
+  colFeature: 'Features',
+  colFree: 'Free',
+  colMember: 'Member',
+};
+
+// true = tick, false = dash, string = text. "Not specified" ki jagah false likhoge to dash dikhega
+const NS = 'Not specified';
+
+export const PRICING_ROWS: PricingRow[] = [
+  { feature: 'View grants', free: true, member: true },
+  { feature: 'Grant alerts', free: 'Random', member: 'Customized' },
+  { feature: 'Ad-free experience', free: false, member: true },
+  { feature: 'Search grants', free: false, member: true },
+  { feature: 'Customer support', free: false, member: true },
+  { feature: 'AI-powered grant discovery', free: NS, member: true },
+  { feature: 'Advanced grant search', free: NS, member: true },
+  { feature: 'Interactive grants map', free: NS, member: true },
+  { feature: 'Latest grants', free: NS, member: true },
+  { feature: 'Deadline calendar', free: NS, member: true },
+  { feature: 'Personalized funding alerts', free: NS, member: true },
+  { feature: 'Donor search', free: NS, member: true },
+  { feature: 'Sample proposals', free: NS, member: true },
+  { feature: 'Training videos', free: NS, member: true },
+  { feature: 'Webinars', free: NS, member: true },
+  { feature: 'Articles, eBooks & courses', free: NS, member: true },
+  { feature: 'Personal workspace', free: NS, member: true },
+];
+
+// Limits upar (section 23) ke constants se hi aati hain
+export const PRICING_NOTE = `Sample proposal downloads: ${DOWNLOAD_MONTHLY_LIMIT} per month on monthly plans or ${DOWNLOAD_LIMIT} per year on annual plans.`;

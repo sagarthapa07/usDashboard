@@ -1,4 +1,4 @@
-<header class="topbar">
+<header class="topbar" [class.sidebar-closed]="isSidebarClosed">
   <!-- Burger button -->
   <button class="burger" type="button" aria-label="Show or hide menu" (click)="onBurgerClick()">
     <i class="bi bi-list"></i>
@@ -12,34 +12,46 @@
     aria-label="GrantsforUS home"
     (click)="goTo($event, homePath)"
   >
-    <span class="logo">G</span>
-    <span class="brand-name">
+    <img class="logo" src="/logo/logo.png" alt="GrantsforUS" />
+    <!-- <span class="brand-name">
       <b>GrantsforUS</b>
       <small>Funding workspace</small>
-    </span>
+    </span> -->
   </a>
 
-  <!-- Breadcrumb: Home › Account › Change Password -->
+  <!-- Breadcrumb: Home › Find Grants › Latest Grants -->
   <nav class="crumbs" aria-label="Breadcrumb">
     <a [attr.href]="homePath" (click)="goTo($event, homePath)">Home</a>
     @for (c of crumbs; track $index; let last = $last) {
       <i class="bi bi-chevron-right sep"></i>
-      <span class="crumb" [class.current]="last">{{ c }}</span>
+      @if (c.path && !last) {
+        <a class="crumb" [attr.href]="c.path" (click)="goTo($event, c.path)">{{ c.label }}</a>
+      } @else {
+        <span class="crumb" [class.current]="last" [attr.aria-current]="last ? 'page' : null">
+          {{ c.label }}
+        </span>
+      }
     }
   </nav>
 
   <!-- Search box -->
   <div class="search-box">
     <i class="bi bi-search"></i>
-    <input type="text" placeholder="Search grants, donors, or grant ID…" />
+    <input
+      type="text"
+      placeholder="Search grants, donors, or grant ID…"
+      [value]="searchText"
+      (input)="searchText = $any($event.target).value"
+      (keydown.enter)="onSearch()"
+    />
     <kbd>⌘ K</kbd>
   </div>
 
-  <!-- Help / Support -->
-  <div class="help">
+  <!-- Help / Support: naye tab me support form khulega -->
+  <a class="help" [attr.href]="helpUrl" target="_blank" rel="noopener noreferrer">
     <i class="bi bi-question-circle"></i>
     <span>Help / Support</span>
-  </div>
+  </a>
 
   <!-- Notification bell -->
   <div class="bell">
@@ -53,7 +65,7 @@
       <span class="avatar">{{ user.initials }}</span>
       <span class="user-info">
         <b>{{ user.name }}</b>
-        <small>{{ user.plan }}</small>
+        <!-- <small>{{ user.plan }}</small> -->
       </span>
       <i class="bi bi-chevron-down chevron"></i>
     </button>
@@ -77,7 +89,7 @@
         {{ item.label }}
       </a>
 
-      <a href="#" (click)="onSignOut($event)">Logout</a>
+      <a href="#" class="sign-out" (click)="onSignOut($event)">Logout</a>
     </div>
   </div>
 </header>

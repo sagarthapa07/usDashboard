@@ -51,67 +51,75 @@
     </div>
   </div>
 
-  <!-- ========== PICKERS (Countries + Thematic areas) ========== -->
+  <!-- ========== PICKERS (States + Thematic areas) ========== -->
   <div class="fa-g">
     <section class="fa-c" *ngFor="let s of sections; trackBy: trackByKey">
-      <ng-container *ngIf="visible(s) as list">
-        <!-- Header -->
-        <div class="fa-ph">
-          <span class="fa-pi"><i class="bi" [ngClass]="s.cfg.icon"></i></span>
-          <h2>{{ s.cfg.title }}</h2>
-        </div>
+      <!-- Header -->
+      <div class="fa-ph">
+        <span class="fa-pi"><i class="bi" [ngClass]="s.cfg.icon"></i></span>
+        <h2>{{ s.cfg.title }}</h2>
+      </div>
 
-        <!-- Search -->
-        <label class="fa-bx">
-          <i class="bi bi-search"></i>
-          <input
-            type="text"
-            autocomplete="off"
-            [attr.aria-label]="s.cfg.placeholder"
-            [placeholder]="s.cfg.placeholder"
-            [value]="s.query"
-            (input)="onSearch(s, $event)"
-          />
+      <!-- Search -->
+      <label class="fa-bx">
+        <i class="bi bi-search"></i>
+        <input
+          type="text"
+          autocomplete="off"
+          [attr.aria-label]="s.cfg.placeholder"
+          [placeholder]="s.cfg.placeholder"
+          [value]="s.query"
+          [disabled]="s.loading"
+          (input)="onSearch(s, $event)"
+        />
+      </label>
+
+      <!-- Checkbox list (scrollable) -->
+      <div class="fa-list" role="gr oup" [attr.aria-label]="s.cfg.title">
+        <div class="fa-no" *ngIf="s.loading">Loading…</div>
+
+        <label
+          class="fa-row"
+          *ngFor="let o of s.view; trackBy: trackByName"
+          [class.ds]="!isSelected(s, o) && isFull(s)"
+        >
+          <input type="checkbox" [checked]="isSelected(s, o)" (change)="toggle(s, o, $event)" />
+          <span class="fa-cb"></span>
+          <span class="fa-lb">{{ o }}</span>
         </label>
 
-        <!-- Checkbox list (scrollable) -->
-        <div class="fa-list" role="group" [attr.aria-label]="s.cfg.title">
-          <label class="fa-row" *ngFor="let o of list" [class.ds]="!isSelected(s, o) && isFull(s)">
-            <input type="checkbox" [checked]="isSelected(s, o)" (change)="toggle(s, o, $event)" />
-            <span class="fa-cb"></span>
-            <span class="fa-lb">{{ o }}</span>
-          </label>
-
-          <div class="fa-no" *ngIf="!list.length">
+        <div class="fa-no" *ngIf="!s.loading && !s.view.length">
+          <ng-container *ngIf="s.query; else noData">
             No match for “{{ s.query }}”. Try a shorter word.
-          </div>
+          </ng-container>
+          <ng-template #noData>No data found.</ng-template>
+        </div>
+      </div>
+
+      <div class="fa-sel">
+        <div class="fa-bar">
+          <span>
+            Selected: <b>{{ s.draft.length }}</b> of {{ max }} {{ s.cfg.noun }}
+            <ng-container *ngIf="isFull(s)">
+              · <span class="fa-lim">Limit reached</span></ng-container
+            >
+          </span>
+          <button class="fa-clr" type="button" [disabled]="!s.draft.length" (click)="clearAll(s)">
+            Clear all
+          </button>
         </div>
 
-        <div class="fa-sel">
-          <div class="fa-bar">
-            <span>
-              Selected: <b>{{ s.draft.length }}</b> of {{ max }} {{ s.cfg.noun }}
-              <ng-container *ngIf="isFull(s)">
-                · <span class="fa-lim">Limit reached</span></ng-container
-              >
-            </span>
-            <button class="fa-clr" type="button" [disabled]="!s.draft.length" (click)="clearAll(s)">
-              Clear all
+        <div class="fa-ch" aria-live="polite">
+          <span class="fa-chip" *ngFor="let v of s.draft; trackBy: trackByName">
+            {{ v }}
+            <button type="button" [attr.aria-label]="'Remove ' + v" (click)="toggle(s, v)">
+              ×
             </button>
-          </div>
+          </span>
 
-          <div class="fa-ch" aria-live="polite">
-            <span class="fa-chip" *ngFor="let v of s.draft">
-              {{ v }}
-              <button type="button" [attr.aria-label]="'Remove ' + v" (click)="toggle(s, v)">
-                ×
-              </button>
-            </span>
-
-            <div class="fa-em" *ngIf="!s.draft.length">{{ s.cfg.emptyText }}</div>
-          </div>
+          <div class="fa-em" *ngIf="!s.draft.length">{{ s.cfg.emptyText }}</div>
         </div>
-      </ng-container>
+      </div>
     </section>
   </div>
 
@@ -132,10 +140,12 @@
   <div class="fa-sv" *ngIf="dirty">
     <span>{{ text.unsaved }}</span>
     <span class="fa-sv-btns">
-      <button class="btn o" type="button" (click)="discard()">Discard</button>
-      <button class="btn" type="button" (click)="save()">Save changes</button>
+      <button class="btn o" type="button" [disabled]="saving" (click)="discard()">Discard</button>
+      <button class="btn" type="button" [disabled]="saving" (click)="save()">
+        {{ saving ? 'Saving…' : 'Save changes' }}
+      </button>
     </span>
   </div>
 </div>
 
-<div id="fa-toast" role="status" *ngIf="toastMsg">{{ toastMsg }}</div>
+  

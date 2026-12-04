@@ -1,3 +1,7 @@
+/* =====================================================
+   COMMON STYLES (left bar OPEN: light topbar)
+   ===================================================== */
+
 /* ---------- Topbar: transparent + blur (design jaisa), border nahi ---------- */
 .topbar {
   display: flex;
@@ -38,15 +42,11 @@
   }
 
   .logo {
-    width: 40px;
-    height: 40px;
-    display: grid;
-    place-items: center;
-    border-radius: 11px;
-    background: var(--navyClr);
-    color: var(--whiteClr);
-    font-weight: 800;
-    font-size: 18px;
+    height: 50px;
+    width: auto;
+    max-width: 210px;
+    object-fit: contain;
+    display: block;
   }
 
   .brand-name {
@@ -137,6 +137,7 @@
   }
 }
 
+
 /* ---------- Help ---------- */
 .help {
   display: flex;
@@ -146,7 +147,12 @@
   font-weight: 500;
   font-size: 13.5px;
   white-space: nowrap;
+  text-decoration: none;
   cursor: pointer;
+
+  &:hover {
+    opacity: 0.8;
+  }
 }
 
 /* ---------- Bell (white circle) ---------- */
@@ -180,6 +186,7 @@
 .avatar {
   width: 34px;
   height: 34px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -227,9 +234,17 @@
 
   .user-info {
     text-align: left;
+    max-width: 170px; /* lamba plan naam ellipsis me kat jaye */
+
+    b,
+    small {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
 
     b {
-      display: block;
       font-size: 13px;
       line-height: 1.15;
     }
@@ -266,13 +281,19 @@
     padding: 14px 16px;
     background: var(--bgClr);
 
+    div {
+      min-width: 0;
+    }
+
     b {
       display: block;
       font-size: 13.5px;
     }
     small {
+      display: block;
       color: var(--mutedClr);
       font-size: 12px;
+      word-break: break-word;
     }
   }
 
@@ -287,10 +308,6 @@
     &:hover {
       background: var(--primaryLightClr);
       color: var(--primaryClr);
-    }
-
-    &.sign-out {
-      color: var(--dangerClr);
     }
 
     &.active {
@@ -316,7 +333,66 @@
   }
 }
 
-/* ---------- Responsive (tablet / mobile) ---------- */
+/* =====================================================
+   LEFT BAR CLOSED: blue topbar + white text
+   (jab brand dikh raha ho = sidebar band hai)
+   Sirf wahi cheezein jo open wale se alag hain
+   ===================================================== */
+.topbar:has(.brand.show-brand) {
+  background: color-mix(in srgb, var(--primaryClr) 80%, transparent);
+
+  /* Brand tagline */
+  .brand .brand-name small {
+    color: white;
+  }
+
+  /* Breadcrumb (current pill ka style same rehta hai) */
+  .crumbs {
+    color: white;
+
+    a {
+      color: white;
+
+      &:hover {
+        color: white; /* primary on primary invisible hota tha */
+        opacity: 0.8;
+        text-decoration: underline;
+      }
+    }
+  }
+
+  /* Help */
+  .help {
+    color: white;
+  }
+
+  /* User button: white text, hover/open par koi background nahi */
+  .profile {
+    .user-btn {
+      color: white;
+
+      &:hover {
+        background: none;
+      }
+    }
+
+    .user-info small {
+      color: white;
+    }
+
+    .chevron {
+      color: white;
+    }
+
+    &.open .user-btn {
+      background: none;
+    }
+  }
+}
+
+/* =====================================================
+   RESPONSIVE (tablet / mobile)
+   ===================================================== */
 @media (max-width: 1000px) {
   .brand {
     display: flex;

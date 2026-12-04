@@ -35,9 +35,53 @@
 
 /* =============== Hero =============== */
 .gd-hero {
+  position: relative; /* Save button ke liye */
   display: flex;
   gap: 24px;
   padding: 22px;
+}
+
+/* Top-right Save button */
+.hero-save {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 20px 25px;
+  font: 600 14px var(--fontFamily);
+  color: var(--textClr);
+  background: var(--cardBgClr);
+  border: var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+
+  .bi {
+    font-size: 15px;
+  }
+
+  &:hover {
+    color: var(--primaryClr);
+    border-color: var(--primaryClr);
+  }
+
+  &.on {
+    color: var(--whiteClr);
+    background: var(--primaryClr);
+    border-color: var(--primaryClr);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
 
 .hero-img {
@@ -78,6 +122,7 @@
 
   h1 {
     margin: 0 0 10px;
+    padding-right: 110px; /* Save button ke neeche title na chhupe */
     font-size: 32px;
     font-weight: 700;
     line-height: 1.2;
@@ -433,26 +478,152 @@
 }
 
 .side-card {
-  padding: 18px;
+  padding: 14px;
+}
+
+/* ---------- Card header (icon | title | count | search button) ---------- */
+.side-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  margin: 0 0 14px;
+  padding: 8px 8px 8px 14px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--primaryClr) 14%, var(--whiteClr));
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' preserveAspectRatio='none'%3E%3Cpath d='M0 60 C40 12 90 52 140 26 S190 10 200 0 V60 Z' fill='%234a78c2' fill-opacity='.18'/%3E%3C/svg%3E")
+      right bottom / 70% 70% no-repeat,
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--primaryClr) 6%, var(--whiteClr)),
+      color-mix(in srgb, var(--primaryClr) 16%, var(--whiteClr))
+    );
+
+  > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .side-ico {
+    font-size: 22px;
+    line-height: 1;
+    color: var(--navyClr);
+  }
+
+  .side-divider {
+    align-self: stretch;
+    width: 2px;
+    margin: 10px 0;
+    background: var(--navyClr);
+    border-radius: 2px;
+  }
 
   h3 {
-    margin: 0 0 14px;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
     font-family: var(--fontFamily); /* global heading serif hai, yahan sans chahiye */
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 700;
-    color: var(--primaryClr);
+    line-height: 1.25;
+    color: var(--navyClr);
+  }
+
+  /* Actions card ka header (icon / search nahi) */
+  &.plain {
+    padding-left: 16px;
   }
 }
 
-/* Counties / States / Focus areas: 6 line se zyada ho to scroll */
+.side-search-btn {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--whiteClr);
+  background: var(--navyClr);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    filter 0.15s;
+
+  &:hover {
+    filter: brightness(1.15);
+    transform: translateY(-1px);
+  }
+}
+
+/* Search icon click hone par title ki jagah ye input aata hai */
+.side-search {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+
+  > .bi-search {
+    position: absolute;
+    left: 12px;
+    font-size: 14px;
+    color: var(--mutedClr);
+    pointer-events: none;
+  }
+
+  input {
+    width: 100%;
+    height: 40px;
+    padding: 0 40px 0 36px;
+    font: 500 14px var(--fontFamily);
+    color: var(--textClr);
+    background: var(--cardBgClr);
+    border: 1px solid var(--primaryClr);
+    border-radius: 10px;
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primaryClr) 15%, transparent);
+
+    &::placeholder {
+      color: var(--mutedClr);
+    }
+  }
+
+  button {
+    position: absolute;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 12px;
+    color: var(--mutedClr);
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--primaryClr);
+      background: var(--primaryLightClr);
+    }
+  }
+}
+
+/* Counties / States / Focus areas: zyada ho to scroll */
 .chip-row,
 .chip-scroll {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
-  max-height: 232px; /* ~6 chips */
-  padding-right: 6px;
+  max-height: 290px;
+  padding: 2px 6px 2px 2px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -466,19 +637,36 @@
 .chip-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 10px;
+  max-width: 100%;
+  padding: 8px 14px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
-  color: var(--textClr);
+  color: var(--navyClr);
   background: var(--primaryLightClr);
-  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--primaryClr) 12%, var(--whiteClr));
+  border-radius: 12px;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+
+  &:hover {
+    border-color: var(--primaryClr);
+    transform: translateY(-1px);
+  }
 }
 
 .chip-check .bi {
-  font-size: 16px;
+  flex: 0 0 auto;
+  font-size: 18px;
   color: var(--navyClr);
+}
+
+.chip-empty {
+  padding: 6px 2px;
+  font-size: 14px;
+  color: var(--mutedClr);
 }
 
 .actions {
@@ -487,6 +675,10 @@
 }
 
 .act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
   height: 46px;
   padding: 0 16px;
@@ -505,6 +697,17 @@
     color: var(--primaryClr);
   }
 
+  &.on {
+    color: var(--primaryClr);
+    border-color: var(--primaryClr);
+    background: var(--primaryLightClr);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
   &.primary {
     color: var(--whiteClr);
     background: var(--primaryClr);
@@ -515,6 +718,124 @@
       filter: brightness(1.1);
     }
   }
+}
+
+/* =============== Alert Match card =============== */
+.match-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--mutedClr);
+}
+
+.match-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.match-ring {
+  --ringClr: var(--mutedClr);
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--ringClr) calc(var(--p, 0) * 1%),
+    color-mix(in srgb, var(--ringClr) 15%, var(--whiteClr)) 0
+  );
+
+  &.high {
+    --ringClr: var(--successClr);
+  }
+  &.mid {
+    --ringClr: var(--warningClr);
+  }
+  &.low {
+    --ringClr: var(--mutedClr);
+  }
+
+  /* beech ka gola (donut) */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 9px;
+    background: var(--cardBgClr);
+    border-radius: 50%;
+  }
+
+  b {
+    position: relative;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--navyClr);
+  }
+}
+
+.match-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+
+  strong {
+    font-size: 16px;
+    font-weight: 700;
+
+    &.high {
+      color: var(--successClr);
+    }
+    &.mid {
+      color: var(--warningClr);
+    }
+    &.low {
+      color: var(--mutedClr);
+    }
+  }
+
+  small {
+    font-size: 13px;
+    color: var(--mutedClr);
+  }
+}
+
+.match-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--mutedClr);
+
+    .bi {
+      margin-top: 2px;
+    }
+
+    &.ok {
+      color: var(--textClr);
+
+      .bi {
+        color: var(--successClr);
+      }
+    }
+  }
+}
+
+.match-chips {
+  max-height: 150px;
 }
 
 /* =============== Grant not found / loading =============== */
@@ -571,6 +892,7 @@
   }
 
   .hero-body h1 {
+    padding-right: 0;
     font-size: 26px;
   }
 }

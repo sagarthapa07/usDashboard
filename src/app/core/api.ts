@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { Auth } from './auth';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { NavigationEnd, Router } from '@angular/router';
 import { Observable, filter, finalize, of, shareReplay, tap } from 'rxjs';
@@ -41,6 +42,28 @@ import {
   LatestWebinarsRequest,
   LatestWebinarsResponse,
   WebinarDetailResponse,
+  AlertSaveRequest,
+  AlertSaveResponse,
+  GetArchivesResponse,
+  GetFavoritesResponse,
+  GetInvoicesResponse,
+  GetInvoiceResponse,
+  AdvanceSearchRequest,
+  AdvanceSearchResponse,
+  StateCountyGrantsRequest,
+  GetUSStateCountiesResponse,
+  GetInsularAreasResponse,
+  InsularAreaGrantsRequest,
+  GrantsPagingRequest,
+  GrantsPagingResponse,
+  GetMemberResponse,
+  UpdateMemberRequest,
+  UpdateMemberResponse,
+  GetMemberByEmailResponse,
+  GenerateResetTokenResponse,
+  ResetPasswordRequest,
+  ResetPasswordResponse,
+  PaymentDetailResponse,
 } from '../../datatype';
 
 import { environment } from '../../environments/environments';
@@ -68,8 +91,8 @@ export class Api {
   }
 
   /* =====================================================
-     DETAIL CACHE (sirf EK grant ka)
-     ===================================================== */
+      DETAIL CACHE (sirf EK grant ka)
+      ===================================================== */
 
   // Abhi kis grant ka cache hai (slug)
   private cachedKey = '';
@@ -144,13 +167,16 @@ export class Api {
     this.detailInflight.clear();
   }
 
-  // ---------------------------------------------------------------------------------------------------------------------------------------------------
-  // ---------------------------------------------------------------------------------------------------------------------------------------------------
-  // ---------------------------------------------------------------------------------------------------------------------------------------------------
-
   /* ---------- BOOKMARK (Save grant) ---------- */
   addBookmark(payload: AddBookmarkRequest): Observable<AddBookmarkResponse> {
     return this.http.post<AddBookmarkResponse>(`${environment.web}/Premium/AddBookmark`, payload);
+  }
+
+  removeBookmark(payload: RemoveBookmarkRequest): Observable<RemoveBookmarkResponse> {
+    return this.http.post<RemoveBookmarkResponse>(
+      `${environment.web}/Premium/RemoveBookmark`,
+      payload,
+    );
   }
 
   /* ---------- FILTER DROPDOWN APIs (pehle jaise, no cache) ---------- */
@@ -205,13 +231,6 @@ export class Api {
     );
   }
 
-  removeBookmark(payload: RemoveBookmarkRequest): Observable<RemoveBookmarkResponse> {
-    return this.http.post<RemoveBookmarkResponse>(
-      `${environment.web}/Premium/RemoveBookmark`,
-      payload,
-    );
-  }
-
   // Organization / Business / Individual grants (entityType se alag hote hain)
   getEntityGrants(payload: EntitiesGrantsRequest): Observable<LatestGrantsResponse> {
     return this.http.post<LatestGrantsResponse>(
@@ -219,6 +238,7 @@ export class Api {
       payload,
     );
   }
+
   /* ---------- SAMPLE PROPOSALS ---------- */
   getSampleProposals(
     payload: SampleProposalSearchRequest,
@@ -234,6 +254,16 @@ export class Api {
       `${environment.core}/Member/GetMemberDownloads`,
       payload,
     );
+  }
+
+  addToDownloadList(payload: MemberDownloadsRequest): Observable<MemberDownloadsResponse> {
+    return this.http
+      .post<MemberDownloadsResponse>(`${environment.core}/Member/GetMemberDownloads`, payload)
+      .pipe(
+        tap((res) => {
+          if (res?.status === 1) this.downloadsCache = res;
+        }),
+      );
   }
 
   /* ---------- MEMBER DOWNLOADS (ek baar fetch, phir cache) ---------- */
@@ -351,9 +381,219 @@ export class Api {
       params: { url: slug, MemberId: memberId },
     });
   }
+
+  /* ---------- MY GRANTS (saved / bookmarked items) ---------- */
+  // Request: { MemberId: "q4kvSpcHhvH7Ldy5EfUsZA||" }  (cookie wala encrypted member key)
+  // Response: { status: 1, message, favorites: [...] }
+  getBookmarks(memberKey: string): Observable<any> {
+    return this.http.post<any>(`${environment.apiUrl}/Bookmark/GetBookmarks`, {
+      MemberId: memberKey,
+    });
+  }
+
+  /* ---------- ARCHIVE ---------- */
+  // Response: { status: 1, message: "Record added successfully." }
+  addOrUpdateArchive(payload: {
+    memberIndex: string; // encrypted member key (cookie)
+    recordIndex: string;
+    refIndex: string; // encrypted record id
+    refType: string; // jaise "OP"
+    recIPAddress: string;
+  }): Observable<any> {
+    return this.http.post<any>(`${environment.core}/Member/AddOrUpdateArchive`, payload);
+  }
+
+  // Response: { status: 1, message: "Record deleted successfully." }
+  deleteArchive(payload: {
+    memberIndex: string;
+    refIndex: string;
+    refType: string;
+  }): Observable<any> {
+    return this.http.post<any>(`${environment.core}/Member/DeleteArchive`, payload);
+  }
+
+  /* ---------- DECRYPT (member key -> number memberId) ---------- */
+  // Request: { data: "q4kvSpcHhvH7Ldy5EfUsZA||" }  ->  Response: { status: 1, data: "139118" }
+  decryptData(data: string): Observable<any> {
+    return this.http.post<any>(`${environment.core}/Master/Decrypt`, { data });
+  }
+
+  /* ---------- FUNDING ALERTS ---------- */
+  // Member ne pehle se kya select kiya hai (memberId = number)
+  // getAlertStates(memberId: number): Observable<any> {
+  //   return this.http.get<any>(`${environment.web}/Alert/GetAlertStates`, {
+  //     params: { memberId },
+  //   });
+  // }
+
+  // getAlertAreas(memberId: number): Observable<any> {
+  //   return this.http.get<any>(`${environment.web}/Alert/GetAlertAreas`, {
+  //     params: { memberId },
+  //   });
+  // }
+
+  getAlertStates(memberId: number): Observable<any> {
+    return this.http.get<any>(`${environment.apiUrl}/Alert/GetAlertStates`, {
+      params: { memberId },
+    });
+  }
+
+  // Response: { status: 1, fundingIssues: [{ id, issue }] }
+  getAlertAreas(memberId: number): Observable<any> {
+    return this.http.get<any>(`${environment.apiUrl}/Alert/GetAlertAreas`, {
+      params: { memberId },
+    });
+  }
+
+  // addAlertStates(payload: AlertSaveRequest): Observable<AlertSaveResponse> {
+  //   return this.http.post<AlertSaveResponse>(`${environment.web}/Alert/AddAlertStates`, payload);
+  // }
+
+  // addAlertAreas(payload: AlertSaveRequest): Observable<AlertSaveResponse> {
+  //   return this.http.post<AlertSaveResponse>(`${environment.web}/Alert/AddAlertAreas`, payload);
+  // }
+
+  addAlertStates(payload: AlertSaveRequest): Observable<AlertSaveResponse> {
+    return this.http.post<AlertSaveResponse>(`${environment.apiUrl}/Alert/AddAlertStates`, payload);
+  }
+
+  addAlertAreas(payload: AlertSaveRequest): Observable<AlertSaveResponse> {
+    return this.http.post<AlertSaveResponse>(`${environment.apiUrl}/Alert/AddAlertAreas`, payload);
+  }
+
+  // Response: { status: 1, message: "Success", archives: [...] }
+  getArchives(memberKey: string): Observable<GetArchivesResponse> {
+    return this.http.get<GetArchivesResponse>(`${environment.core}/Member/GetArchives`, {
+      params: { memberIndex: memberKey },
+    });
+  }
+
+  // Response: { status: 1, message: "Success", favorites: [...] }
+  getFavorites(memberKey: string): Observable<GetFavoritesResponse> {
+    return this.http.get<GetFavoritesResponse>(`${environment.core}/Bookmark/GetBookmarks`, {
+      params: { MemberId: memberKey },
+    });
+  }
+
+  // Response: { status: 1, message: "Success", invoices: [...] }
+  getInvoices(memberKey: string): Observable<GetInvoicesResponse> {
+    return this.http.get<GetInvoicesResponse>(`${environment.core}/Member/GetInvoices`, {
+      params: { MemberId: memberKey },
+    });
+  }
+
+  // Response: { status: 1, message: "Success", invoice: {...} }
+  getInvoice(id: string): Observable<GetInvoiceResponse> {
+    return this.http.get<GetInvoiceResponse>(`${environment.core}/Member/GetInvoice`, {
+      params: { Id: id },
+    });
+  }
+
+  /* ---------- ADVANCE SEARCH ---------- */
+  // Donor agencies ki list (sirf GET)
+  getDonorAgencies(): Observable<any> {
+    return this.http.get<any>(`${environment.web}/Donor/GetDonorAgencies`);
+  }
+
+  // NOTE: baad me ye URL environment.ts me daal dena (jaise environment.premium)
+  advanceGrantsSearch(payload: AdvanceSearchRequest): Observable<AdvanceSearchResponse> {
+    return this.http.post<AdvanceSearchResponse>(
+      `${environment.apiUrl}/Grant/AdvanceGrantsSearch`,
+      payload,
+    );
+  }
+
+  getGrantsByStateCounty(payload: StateCountyGrantsRequest): Observable<LatestGrantsResponse> {
+    return this.http.post<LatestGrantsResponse>(
+      `${environment.apiUrl}/Grant/GetGrantsByStateCounty`,
+      payload,
+    );
+  }
+
+  getUSStateCounties(stateId: number | string): Observable<GetUSStateCountiesResponse> {
+    return this.http.get<GetUSStateCountiesResponse>(
+      `${environment.apiUrl}/County/GetUSStateCountiesByStateId`,
+      { params: { id: stateId } },
+    );
+  }
+
+  getInsularAreas(): Observable<GetInsularAreasResponse> {
+    return this.http.get<GetInsularAreasResponse>(
+      `${environment.apiUrl}/InsularArea/GetInsularAreas`,
+    );
+  }
+
+  getGrantsByInsularAreas(payload: InsularAreaGrantsRequest): Observable<LatestGrantsResponse> {
+    return this.http.post<LatestGrantsResponse>(
+      `${environment.apiUrl}/Grant/GetGrantsByInsularAreas`,
+      payload,
+    );
+  }
+
+  /* ---------- DASHBOARD: endless grants list ---------- */
+  getUsGrantsPaging(payload: GrantsPagingRequest): Observable<GrantsPagingResponse> {
+    return this.http.post<GrantsPagingResponse>(
+      `${environment.web}/Premium/GetUsGrantsPaging`,
+      payload,
+    );
+  }
+
+  patchGrantDetailCache(slug: string, patch: Record<string, any>): void {
+    if (this.cachedKey !== slug || !this.cachedData) return;
+    const target = this.cachedData.result ?? this.cachedData;
+    Object.assign(target, patch);
+  }
+
+  /* ---------- MEMBER PROFILE ---------- */
+  getMemberByEmail(emailId: string): Observable<GetMemberResponse> {
+    return this.http.post<GetMemberResponse>(`${environment.web}/Member/GetMemberByEmailId`, {
+      emailId,
+      password: '',
+      clientIP: '',
+    });
+  }
+
+  updateMember(payload: UpdateMemberRequest): Observable<UpdateMemberResponse> {
+    return this.http.post<UpdateMemberResponse>(`${environment.web}/Member/UpdateMember`, payload);
+  }
+
+  getMemberBookmarks(memberId: number | string): Observable<any> {
+    return this.http.get<any>(`${environment.web}/Bookmark/GetBookmarks`, {
+      params: { MemberId: memberId },
+    });
+  }
+
+  getMemberProfileByEmail(email: string): Observable<GetMemberByEmailResponse> {
+    return this.http.get<GetMemberByEmailResponse>(`${environment.core}/Member/GetMemberByEmail`, {
+      params: { email },
+    });
+  }
+  /* ---------- CHANGE / FORGOT PASSWORD ---------- */
+  // Forgot password: email par reset link bhejne ke liye
+  generateResetToken(email: string): Observable<GenerateResetTokenResponse> {
+    return this.http.post<GenerateResetTokenResponse>(`${environment.accountsUrl}/ForgotPassword`, {
+      Email: email,
+    });
+  }
+
+  // Change password (current + new password dono encrypted jate hain)
+  resetPassword(payload: ResetPasswordRequest): Observable<ResetPasswordResponse> {
+    return this.http.post<ResetPasswordResponse>(
+      `${environment.core}/Member/ResetPassword`,
+      payload,
+    );
+  }
+
+  requestResetToken(email: string): Observable<GenerateResetTokenResponse> {
+    return this.http.post<GenerateResetTokenResponse>(
+      `${environment.accountsUrl}/GenerateResetToken`,
+      { email },
+    );
+  }
+  // Response: { status: 1, message: "Success", updatePage: { paymentMode, redirectUrl, redirectText, textMessage, learnMore } }
+  getPaymentDetail(memberKey: string): Observable<PaymentDetailResponse> {
+    return this.http.get<PaymentDetailResponse>(`${environment.core}/Member/GetPaymentDetail`, {
+      params: { Id: memberKey },
+    });
+  }
 }
-
-
-
-
-

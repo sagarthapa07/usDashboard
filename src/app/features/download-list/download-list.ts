@@ -9,16 +9,20 @@ import {
   DOWNLOAD_PAGE_TEXT,
   MENU_ROUTES,
 } from '../../core/mock-data';
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
-import { Api } from '../../core/api'; // <-- sahi path rakhna
-import { Auth } from '../../core/auth'; // <-- sahi path rakhna
+import { DOCUMENT } from '@angular/common';
+import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
 
-// TODO: real PDF ka base url (documentFile iske peeche judega). Khali hai to dummy file banegi.
+// GetMemberDownloads ko ek valid (encrypted) proposalId chahiye, khali par server error deta hai
+const DOWNLOADS_PROPOSAL_ID = 'HUpCQNVKrkAmZOJpTlIVuw||';
+
+// PDF ka base url. documentFile "2024|abc.pdf" aata hai. Purani site me PDF kis poore URL se
+// khulti hai wo yahan daalo. Khali hai to Download dabane par "File link not available" dikhega.
 const DOWNLOAD_FILE_BASE = '';
 
 @Component({
   selector: 'app-download-list',
-  imports: [Buttons, NgTemplateOutlet],
+  imports: [Buttons],
   templateUrl: './download-list.html',
   styleUrl: './download-list.scss',
 })
@@ -33,9 +37,6 @@ export class DownloadList implements OnInit, OnDestroy {
   items = signal<DownloadItem[]>([]);
   used = signal(0);
   toast = signal('');
-
-  // Ye static hi rahega
-  private readonly proposalId = 'HUpCQNVKrkAmZOJpTlIVuw||';
 
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -57,29 +58,35 @@ export class DownloadList implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    // Cache me hai to API nahi chalegi, nahi to ek baar chalegi
+    // Hamesha fresh list (force = true)
     this.api
-      .getMemberDownloadsCached({
-        memberId: this.auth.getMemberKey(),
-        platform: this.auth.getPlatform(),
-        planId: this.auth.getPlanId(),
-        proposalId: this.proposalId,
-      })
+      .getMemberDownloadsCached(
+        {
+          memberId: this.auth.getMemberKey(),
+          platform: this.auth.getPlatform(),
+          planId: this.auth.getPlanKey(),
+          proposalId: DOWNLOADS_PROPOSAL_ID,
+        },
+        true,
+      )
       .subscribe({
         next: (res) => {
+          if (res?.status !== 1) console.error('GetMemberDownloads:', res?.message);
+
           const list = (res?.memberDownloads ?? []).map(
             (d) =>
               ({
                 id: d.id,
                 title: (d.title ?? '').replace(/\s+/g, ' ').trim(),
                 done: d.isDownloaded === 1,
-                url: DOWNLOAD_FILE_BASE && d.documentFile ? DOWNLOAD_FILE_BASE + d.documentFile : '',
+                url: this.fileUrl(d.documentFile),
               }) as unknown as DownloadItem,
           );
           this.items.set(list);
           this.used.set(list.filter((i) => i.done).length);
         },
-        error: () => {
+        error: (err) => {
+          console.error('GetMemberDownloads failed:', err);
           this.items.set([]);
           this.used.set(0);
         },
@@ -88,6 +95,12 @@ export class DownloadList implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  // "2024|abc.pdf" -> BASE + "2024/abc.pdf"
+  private fileUrl(documentFile?: string): string {
+    if (!DOWNLOAD_FILE_BASE || !documentFile) return '';
+    return DOWNLOAD_FILE_BASE + documentFile.replace('|', '/');
   }
 
   /* ---------- Cover ka colour (title se fixed colour milta hai) ---------- */
@@ -123,7 +136,7 @@ export class DownloadList implements OnInit, OnDestroy {
   }
 
   remove(item: DownloadItem): void {
-    // Api aane par: this.api.removeFromDownloadList(item.id)
+    // TODO: remove ki API ban jaye to yahan call karna
     this.items.update((list) => list.filter((i) => i.id !== item.id));
     this.showToast('Removed from your list');
   }
@@ -134,35 +147,31 @@ export class DownloadList implements OnInit, OnDestroy {
       this.showToast(`Download limit (${this.limit}) reached.`);
       return false;
     }
+    if (!this.triggerFile(item)) return false;
+
     this.used.update((u) => u + 1);
     this.items.update((list) => list.map((i) => (i.id === item.id ? { ...i, done: true } : i)));
-    this.triggerFile(item);
+    this.api.clearDownloadsCache();
     return true;
   }
 
-  private triggerFile(item: DownloadItem): void {
-    const a = this.doc.createElement('a');
-    let blobUrl = '';
-
-    if (item.url) {
-      // Real file
-      a.href = item.url;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.download = `sample-proposal-${item.id}.pdf`;
-    } else {
-      // Dummy file (jab tak real url nahi aata)
-      blobUrl = URL.createObjectURL(
-        new Blob([`Sample Proposal: ${item.title}`], { type: 'text/plain' }),
-      );
-      a.href = blobUrl;
-      a.download = `sample-proposal-${item.id}.txt`;
+  // File download. Link na ho to false (aur used count nahi badhega)
+  private triggerFile(item: DownloadItem): boolean {
+    const url = (item as any).url as string;
+    if (!url) {
+      this.showToast('File link not available yet.');
+      return false;
     }
 
+    const a = this.doc.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.download = `sample-proposal-${item.id}.pdf`;
     this.doc.body.appendChild(a);
     a.click();
     a.remove();
-    if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    return true;
   }
 
   private showToast(message: string): void {

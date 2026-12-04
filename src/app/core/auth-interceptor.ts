@@ -1,47 +1,45 @@
-import { Injectable } from '@angular/core';
-import {
-  HttpErrorResponse,
-  HttpEvent,
-  HttpHandler,
-  HttpInterceptor,
-  HttpRequest,
-} from '@angular/common/http';
-import { Observable, catchError, from, of, switchMap, throwError } from 'rxjs';
-import { Auth } from './auth';
+import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { catchError, from, switchMap, throwError } from 'rxjs';
 import { environment } from '../../environments/environments';
+import { Auth } from './auth';
 
-@Injectable()
-export class AuthInterceptor implements HttpInterceptor {
-  // Token sirf apni APIs ko bhejna hai
-  private readonly apiUrls = [environment.apiUrl, environment.web, environment.core].filter(
-    Boolean,
-  ) as string[];
+// Token sirf apne backend ko jaayega (third-party URL par nahi)
+const OWN_HOSTS = [environment.web, environment.apiUrl, environment.core];
 
-  constructor(private auth: Auth) {}
+// Login / refresh / revoke par token ya retry nahi chahiye (infinite loop se bachne ke liye)
+const isAuthCall = (url: string) => url.startsWith(environment.accountsUrl);
+const isOwnApi = (url: string) => OWN_HOSTS.some((h) => !!h && url.startsWith(h));
 
-  intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
-    if (!this.apiUrls.some((base) => req.url.startsWith(base))) {
-      return next.handle(req);
-    }
+// In APIs ka 401 "token expire" nahi, "galat password" hota hai: refresh / logout nahi karna
+const NO_REFRESH = ['/Member/ResetPassword'];
+const skipRefresh = (url: string) => NO_REFRESH.some((p) => url.includes(p));
 
-    const sentToken = this.auth.getToken();
+const withToken = (req: HttpRequest<unknown>, token: string) =>
+  req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
 
-    return next.handle(this.withToken(req, sentToken)).pipe(
-      catchError((err) => {
-        const is401 = err instanceof HttpErrorResponse && err.status === 401;
-        if (!is401 || !sentToken) return throwError(() => err);
+export const authInterceptor: HttpInterceptorFn = (req, next) => {
+  const auth = inject(Auth);
 
-        // Kisi aur request ne token pehle hi badal diya ho to refresh dobara nahi, seedha retry
-        const current = this.auth.getToken();
-        const token$ =
-          current && current !== sentToken ? of(current) : from(this.auth.refreshSession());
+  if (isAuthCall(req.url) || !isOwnApi(req.url)) return next(req);
 
-        return token$.pipe(switchMap((token) => next.handle(this.withToken(req, token))));
-      }),
-    );
-  }
+  const token = auth.getToken();
+  const outgoing = token ? withToken(req, token) : req;
 
-  private withToken(req: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
-    return token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
-  }
-}
+  return next(outgoing).pipe(
+    catchError((err: unknown) => {
+      // Sirf 401 par, aur sirf tab jab token bheja gaya tha
+      if (!(err instanceof HttpErrorResponse) || err.status !== 401 || !token) {
+        return throwError(() => err);
+      }
+
+      // Change password ka 401: error page tak jaane do, logout nahi
+      if (skipRefresh(req.url)) return throwError(() => err);
+
+      // Parallel 401s par Auth.refresh() ek hi request bhejta hai
+      return from(auth.refreshSession()).pipe(
+        switchMap((newToken) => next(withToken(req, newToken))),
+      );
+    }),
+  );
+};

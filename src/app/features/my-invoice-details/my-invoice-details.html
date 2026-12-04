@@ -1,0 +1,139 @@
+<section class="idt">
+
+  <div class="idt-top">
+    <button type="button" class="idt-back" (click)="goBack()">
+      <i class="bi bi-arrow-left"></i> Back to My Invoices
+    </button>
+    <h1 class="idt-heading">Detailed Invoice</h1>
+  </div>
+
+  @if (loading()) {
+    <div class="idt-state">
+      <i class="bi bi-hourglass-split"></i>
+      <h3>Loading invoice...</h3>
+    </div>
+  } @else if (errorMsg() || !invoice()) {
+    <div class="idt-state">
+      <i class="bi bi-exclamation-circle"></i>
+      <h3>{{ errorMsg() || 'Invoice not found.' }}</h3>
+      <button type="button" class="idt-btn" (click)="load()">Retry</button>
+    </div>
+  } @else {
+    @if (invoice(); as inv) {
+      <div class="sheet" #sheet>
+
+        <!-- ===== top: logo + INVOICE ===== -->
+        <div class="sh-top">
+          <div class="logo">
+            <span class="logo-ico"><i class="bi bi-flower1"></i></span>
+            <div>
+              <b>fundsforNGOs</b>
+              <small>Grants and Resources for Sustainability</small>
+              <em>PREMIUM</em>
+            </div>
+          </div>
+          <h2 class="sh-title">INVOICE</h2>
+        </div>
+
+        <!-- ===== 3 columns ===== -->
+        <div class="sh-info">
+          <div class="col">
+            <b>{{ company.name }}</b>
+            <p>{{ company.address }}</p>
+            <p><b>GSTIN Number:</b> {{ company.gstin }}</p>
+            <p><b>Email:</b> {{ company.email }}</p>
+          </div>
+
+          <div class="col">
+            <b>{{ customerName(inv) }}</b>
+            @if (clean(inv.address)) { <p>{{ clean(inv.address) }}</p> }
+            @if (customerPlace(inv)) { <p>{{ customerPlace(inv) }}</p> }
+            @if (clean(inv.phoneNumber)) { <p><b>Ph:</b> {{ clean(inv.phoneNumber) }}</p> }
+            @if (clean(inv.emailAddress)) { <p><b>Email:</b> {{ clean(inv.emailAddress) }}</p> }
+          </div>
+
+          <div class="col meta">
+            <p><b>Invoice#</b> {{ inv.invoiceNumber }}</p>
+            <p><b>Invoice Date:</b> {{ inv.invoiceDate }}</p>
+            <p><b>Amount:</b> {{ money(inv.netInvoiceAmount, inv.currency) }}</p>
+          </div>
+        </div>
+
+        <!-- ===== items table ===== -->
+        <div class="tbl-wrap">
+          <table class="items">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Description</th>
+                <th>Plan duration</th>
+                <th class="r">Unit Cost</th>
+                <th class="r">Qty</th>
+                <th class="r">Line Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Subscription</td>
+                <td>
+                  {{ duration(inv) }} Subscription to
+                  <a [href]="company.premiumUrl" target="_blank" rel="noopener">fundsforNGOs Premium membership</a>
+                  @if (clean(inv.planName)) {
+                    <div>{{ clean(inv.planName) }}</div>
+                  }
+                </td>
+                <td>
+                  <div>Plan duration: {{ inv.planActivationDate }} to {{ inv.extendedExpiryDate || inv.planExpiryDate }}</div>
+                  <div>Premium Standard Membership</div>
+                </td>
+                <td class="r">{{ num(inv.planAmount) }}</td>
+                <td class="r">1</td>
+                <td class="r">{{ num(inv.planAmount) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- ===== payment + totals ===== -->
+        <div class="sh-pay">
+          <p class="method"><b>Payment Method:</b> {{ inv.paymentMode || '-' }}</p>
+
+          <table class="totals">
+            <tbody>
+              @if (inv.discountAmount > 0) {
+                <tr><th>Discount</th><td>- {{ money(inv.discountAmount, inv.currency) }}</td></tr>
+              }
+              @if (inv.miscAdd > 0) {
+                <tr><th>{{ clean(inv.remarkForMiscAdd) || 'Additional charges' }}</th><td>{{ money(inv.miscAdd, inv.currency) }}</td></tr>
+              }
+              @if (inv.miscLess > 0) {
+                <tr><th>{{ clean(inv.remarkForMiscLess) || 'Less' }}</th><td>- {{ money(inv.miscLess, inv.currency) }}</td></tr>
+              }
+              <tr><th>Total</th><td>{{ money(inv.netTaxableAmount, inv.currency) }}</td></tr>
+              <tr><th>CGST &#64; {{ inv.cgstpercent }}%</th><td>{{ money(inv.cgstamount, inv.currency) }}</td></tr>
+              <tr><th>SGST &#64; {{ inv.sgstpercent }}%</th><td>{{ money(inv.sgstamount, inv.currency) }}</td></tr>
+              <tr><th>IGST &#64; {{ inv.igstpercent }}%</th><td>{{ money(inv.igstamount, inv.currency) }}</td></tr>
+              <tr><th>Total GST</th><td>{{ money(inv.totalGst, inv.currency) }}</td></tr>
+              <tr class="net"><th>Net Amount</th><td>{{ money(inv.netInvoiceAmount, inv.currency) }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- ===== note ===== -->
+        <div class="sh-note">
+          <p><b>NOTE:</b> This is a computer generated invoice and does not require a signature</p>
+          <p>Primary URL: <a [href]="company.primaryUrl" target="_blank" rel="noopener">{{ company.primaryUrl }}.</a></p>
+          <p>Premium URL: <a [href]="company.premiumUrl" target="_blank" rel="noopener">{{ company.premiumUrl }}.</a></p>
+          <p>For any queries please contact us at <a [href]="company.supportUrl" target="_blank" rel="noopener">{{ company.supportUrl }}</a></p>
+        </div>
+
+        <div class="sh-foot">
+          <b>THANK YOU FOR YOUR BUSINESS!</b>
+          <button type="button" class="idt-btn no-print" (click)="print()">
+            <i class="bi bi-printer-fill"></i> Print
+          </button>
+        </div>
+      </div>
+    }
+  }
+</section>

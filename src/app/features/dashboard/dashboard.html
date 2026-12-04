@@ -1,111 +1,396 @@
-<div class="dash-hero">
-  <app-search-hero (searchChange)="onSearchBar($event)"></app-search-hero>
-</div>
+<div class="dash">
+  <!-- ================= MAIN COLUMN ================= -->
+  <div class="dash-main">
+    <!-- ---------- HERO ---------- -->
+    <section class="hero">
+      <div class="hero-left">
+        <span class="ai-pill"><i class="bi bi-stars"></i> AI Powered</span>
+        <h1 class="hero-title">Discover Grants<br />with the Power of <em>AI</em></h1>
+        <p class="hero-sub">Let our AI find the best matching grants for you in seconds.</p>
 
-<div class="dash-layout">
+        <div class="hero-search">
+          <i class="bi bi-stars hero-spark"></i>
+          <input
+            type="text"
+            class="hero-input"
+            placeholder="Tell us what you're working on (e.g. clean energy, education...)"
+            [(ngModel)]="aiQuery"
+            (keyup.enter)="onSearch()"
+            aria-label="Search grants with AI"
+          />
+          <button type="button" class="hero-btn" (click)="onSearch()">
+            Search with AI <i class="bi bi-stars"></i>
+          </button>
+        </div>
 
-  <!-- ============ LEFT: Filters ============ -->
-  <app-advanced-filter
-    class="dash-filter"
-    [states]="states"
-    [areas]="areas"
-    [donors]="donors"
-    (filterChange)="onFilter($event)"
-  ></app-advanced-filter>
-
-  <!-- ============ RIGHT: Grants + Resources ============ -->
-  <main class="dash-main">
-
-    <!-- Title + view switcher -->
-    <div class="toolbar">
-      <h2 class="result-title">
-        {{ greeting }} <small>{{ filteredCards.length }} grants found</small>
-      </h2>
-
-      <div class="view-switch">
-        <button type="button" [class.on]="viewMode === 'tile'" (click)="setView('tile')" aria-label="Tile view">
-          <i class="bi bi-grid"></i>
-        </button>
-        <button type="button" [class.on]="viewMode === 'detailed'" (click)="setView('detailed')" aria-label="Detailed view">
-          <i class="bi bi-grid-3x3-gap"></i>
-        </button>
-        <button type="button" [class.on]="viewMode === 'table'" (click)="setView('table')" aria-label="Table view">
-          <i class="bi bi-list-ul"></i>
-        </button>
+        <div class="hero-chips">
+          <span class="hero-pop">Popular:</span>
+          @for (t of topics; track t) {
+            @if (t !== 'All') {
+              <button type="button" class="chip" [class.on]="activeChip() === t" (click)="pickTopic(t)">
+                {{ t }}
+              </button>
+            }
+          }
+        </div>
       </div>
-    </div>
 
-    <!-- Grants -->
-    @if (viewMode === 'table') {
-      <app-table [grants]="pagedCards" (select)="onView($event)"></app-table>
-    } @else {
-      <div class="cards-grid" [class.detailed]="viewMode === 'detailed'">
-        @for (c of pagedCards; track c.id) {
-          <app-card
-            [grant]="c"
-            [variant]="viewMode"
-            (favToggle)="onFavToggle($event)"
-            (view)="onView($event)"
-          ></app-card>
-        } @empty {
-          <div class="no-result">
-            <i class="bi bi-inbox"></i>
-            <span>Koi grant nahi mila. Filter badal ke dekho.</span>
+      <div class="hero-art" aria-hidden="true">
+        <span class="ring r1"></span>
+        <span class="ring r2"></span>
+        <span class="ring r3"></span>
+        <span class="orbit o1"><i></i></span>
+        <span class="orbit o2"><i></i></span>
+        <span class="spark s1"></span>
+        <span class="spark s2"></span>
+        <span class="spark s3"></span>
+        <span class="spark s4"></span>
+        <span class="robot"><i class="bi bi-robot"></i></span>
+        <span class="float f-match"><i class="bi bi-check-circle-fill"></i> Smart Match</span>
+        <span class="float f-fast"><i class="bi bi-lightning-charge-fill"></i> Instant Results</span>
+      </div>
+    </section>
+
+    <!-- ---------- FEATURED + 3 SIDE GRANTS ---------- -->
+    <section class="row-feature">
+      @if (featured(); as f) {
+        <article class="featured">
+          @if (img(f)) {
+            <img class="featured-bg" [src]="img(f)" alt="" (error)="onImgError($event)" />
+          }
+          <div class="featured-shade"></div>
+
+          <div class="featured-top">
+            <span class="feat-pill"><i class="bi bi-stars"></i> Featured</span>
+            <button
+              type="button"
+              class="heart"
+              [class.on]="favIds().has(f.recIndex)"
+              (click)="toggleFav(f)"
+              [attr.aria-label]="favIds().has(f.recIndex) ? 'Remove from saved' : 'Save grant'"
+              [attr.aria-pressed]="favIds().has(f.recIndex)"
+            >
+              <i class="bi" [class.bi-heart-fill]="favIds().has(f.recIndex)" [class.bi-heart]="!favIds().has(f.recIndex)"></i>
+            </button>
           </div>
+
+          <div class="featured-body">
+            <h2 class="featured-title">{{ clean(f.title) }}</h2>
+            @if (desc(f)) {
+              <p class="featured-desc">{{ desc(f) }}</p>
+            }
+            <div class="featured-meta">
+              @if (f.deadline) {
+                <span><i class="bi bi-calendar3"></i> Deadline <b>{{ f.deadline | date: 'MMM d, y' }}</b></span>
+              }
+              <span><i class="bi bi-geo-alt"></i> Location <b>{{ location(f) }}</b></span>
+              <span><i class="bi bi-tag"></i> Category <b>{{ category(f) }}</b></span>
+            </div>
+            <button type="button" class="feat-btn" (click)="view(f)">
+              View Grant Details <i class="bi bi-arrow-right"></i>
+            </button>
+          </div>
+        </article>
+      } @else if (loading()) {
+        <div class="featured sk"></div>
+      }
+
+      <div class="side-cards">
+        @for (g of sideGrants(); track g.recIndex) {
+          <article class="mini-card">
+            <div class="thumb">
+              @if (img(g)) {
+                <img [src]="img(g)" alt="" (error)="onImgError($event)" />
+              } @else {
+                <span class="ph"><i class="bi bi-file-earmark-text"></i></span>
+              }
+              @if (isNew(g)) {
+                <span class="new">New</span>
+              }
+            </div>
+
+            <div class="mini-body">
+              <h4 class="mini-title" (click)="view(g)">{{ clean(g.title) }}</h4>
+              <span class="tag">{{ category(g) }}</span>
+              @if (g.deadline) {
+                <p class="meta">
+                  <i class="bi bi-calendar3"></i> Deadline: {{ g.deadline | date: 'MMM d, y' }}
+                </p>
+              }
+            </div>
+
+            <button
+              type="button"
+              class="sq-btn"
+              [class.on]="favIds().has(g.recIndex)"
+              (click)="toggleFav(g)"
+              [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
+              [attr.aria-pressed]="favIds().has(g.recIndex)"
+            >
+              <i class="bi" [class.bi-bookmark-fill]="favIds().has(g.recIndex)" [class.bi-bookmark]="!favIds().has(g.recIndex)"></i>
+            </button>
+          </article>
+        } @empty {
+          @if (loading()) {
+            <div class="mini-card sk"></div>
+            <div class="mini-card sk"></div>
+            <div class="mini-card sk"></div>
+          }
         }
       </div>
-    }
+    </section>
 
-    <app-pagination
-      [totalItems]="filteredCards.length"
-      [pageSize]="pageSize"
-      [currentPage]="currentPage"
-      (pageChange)="onPageChange($event)"
-      (pageSizeChange)="onPageSizeChange($event)"
-    ></app-pagination>
+    <!-- ---------- LEFT COLUMN + GRANTS LIST ---------- -->
+    <section class="row-lists">
+      <div class="alerts-column" #leftCol>
+        <!-- Alerts -->
+        <div class="panel alerts">
+          <div class="panel-head">
+            <h3 class="panel-title"><i class="bi bi-bell-fill"></i> Alerts</h3>
+            <button type="button" class="link" (click)="go(routes.alerts)">
+              View All <i class="bi bi-arrow-right"></i>
+            </button>
+          </div>
 
-    <section class="res-section">
-      <h2 class="result-title">Resources <small>Learn, write and prepare</small></h2>
+          <div class="alert-list">
+            @for (a of alerts; track a.title) {
+              <div class="alert-item tone-{{ a.tone }}">
+                <span class="alert-dot"></span>
+                <div class="alert-txt">
+                  <b>{{ a.title }}</b>
+                  <small>{{ a.sub }}</small>
+                </div>
+                <time>{{ a.time }}</time>
+              </div>
+            }
+          </div>
+        </div>
 
-      <div class="type-tabs">
-        @for (t of resourceTypes; track t.key) {
-          <button type="button" [class.on]="activeResource === t.key" (click)="setResource(t.key)">
-            {{ t.label }}
+        <!-- Quick Access -->
+        <nav class="panel quick-access" aria-labelledby="quick-title">
+          <h2 id="quick-title" class="panel-title">
+            <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i> Quick Access
+          </h2>
+          <div class="quick-grid">
+            @for (link of quickLinks; track link.label) {
+              <button type="button" class="quick-tile" (click)="go(link.route)">
+                <i [class]="'bi ' + link.icon" aria-hidden="true"></i>
+                <span>{{ link.label }}</span>
+              </button>
+            }
+          </div>
+        </nav>
+
+        <!-- Explore Resources (Quick Access ke bilkul neeche, isi column ke andar) -->
+        <section class="panel explore">
+          <div class="ex-bars" aria-hidden="true">
+            <span class="b1"></span>
+            <span class="b2"></span>
+            <span class="b3"></span>
+            <span class="b4"></span>
+          </div>
+          <h3 class="ex-title">Explore Resources</h3>
+          <p class="ex-sub">Sample proposals, eBooks and guides to support your journey.</p>
+          <button type="button" class="ex-btn" (click)="go(routes.resources)">
+            View Resources <i class="bi bi-arrow-right"></i>
+          </button>
+        </section>
+      </div>
+
+      <!-- Grants list -->
+      <div class="panel list-panel">
+        <div class="list-head">
+          <span class="list-ic"><i class="bi bi-gift-fill"></i></span>
+          <div class="list-ttl">
+            <h3 class="panel-title">Grants List</h3>
+            <p>Latest opportunities based on your profile</p>
+          </div>
+          @if (total() > 0) {
+            <span class="count-pill">{{ total() | number }} grants</span>
+          }
+        </div>
+
+        <div class="grant-list">
+          @for (g of listGrants(); track g.recIndex) {
+            <article class="grant-row">
+              <div class="row-thumb">
+                @if (img(g)) {
+                  <img [src]="img(g)" alt="" (error)="onImgError($event)" />
+                } @else {
+                  <span class="ph"><i class="bi bi-file-earmark-text"></i></span>
+                }
+              </div>
+
+              <div class="grant-info">
+                <h4 class="grant-title" (click)="view(g)">{{ clean(g.title) }}</h4>
+                @if (desc(g)) {
+                  <p class="grant-desc">{{ desc(g) }}</p>
+                }
+                <div class="grant-meta">
+                  @if (g.deadline) {
+                    <span><i class="bi bi-calendar3"></i> Due: {{ g.deadline | date: 'MMM d, y' }}</span>
+                  }
+                  <span><i class="bi bi-geo-alt"></i> {{ location(g) }}</span>
+                  @if (deadlineLabel(g)) {
+                    <span class="soon" [class.urgent]="isUrgent(g)">{{ deadlineLabel(g) }}</span>
+                  }
+                  <span class="tag">{{ category(g) }}</span>
+                </div>
+              </div>
+
+              <div class="grant-actions">
+                <button type="button" class="view-btn" (click)="view(g)">
+                  View Details <i class="bi bi-arrow-right"></i>
+                </button>
+                <button
+                  type="button"
+                  class="sq-btn"
+                  [class.on]="favIds().has(g.recIndex)"
+                  (click)="toggleFav(g)"
+                  [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
+                  [attr.aria-pressed]="favIds().has(g.recIndex)"
+                >
+                  <i class="bi" [class.bi-bookmark-fill]="favIds().has(g.recIndex)" [class.bi-bookmark]="!favIds().has(g.recIndex)"></i>
+                </button>
+              </div>
+            </article>
+          }
+        </div>
+
+        @if (loading()) {
+          <div class="state-box"><span class="spinner"></span> Loading grants…</div>
+        }
+        @if (error()) {
+          <div class="state-box error">
+            <span>Could not load grants.</span>
+            <button type="button" class="view-btn" (click)="retry()">Try again</button>
+          </div>
+        }
+        @if (!loading() && !error() && grants().length === 0) {
+          <div class="state-box"><i class="bi bi-inbox"></i> No grants found. Try a different search.</div>
+        }
+        @if (!hasMore() && grants().length > 0) {
+          <div class="state-box end">You have reached the end.</div>
+        }
+
+        <!-- Isse dikhte hi agla page mangwaya jata hai -->
+        <div #sentinel class="sentinel"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= RIGHT COLUMN (sticky) ================= -->
+  <aside class="dash-side" #side>
+    <!-- Membership -->
+    <section class="panel mem">
+      <div class="panel-head">
+        <h3 class="panel-title"><i class="bi bi-star-fill star"></i> Your Membership</h3>
+        @if (membership(); as m) {
+          <span class="mem-badge" [class.ok]="m.active" [class.warn]="m.renewSoon && !m.expired" [class.bad]="m.expired">
+            {{ m.statusLabel }}
+          </span>
+        }
+      </div>
+
+      @if (membershipLoading()) {
+        <div class="state-box"><span class="spinner"></span> Loading…</div>
+      } @else if (membership(); as m) {
+        <div class="mem-plan">
+          <span class="mem-ic"><i class="bi bi-star-fill"></i></span>
+          <div>
+            <b class="mem-name">{{ m.plan }}</b>
+            @if (m.note) {
+              <small class="mem-note">{{ m.note }}</small>
+            }
+            <small class="mem-exp">
+              {{ m.expired ? 'Expired' : 'Expires' }} {{ m.expiry | date: 'MMM d, y' }}
+            </small>
+          </div>
+        </div>
+
+        <div class="mem-bar" role="progressbar" [attr.aria-valuenow]="m.percent" aria-valuemin="0" aria-valuemax="100">
+          <span [style.width.%]="m.percent"></span>
+        </div>
+
+        @if (m.renewSoon || m.expired) {
+          <p class="mem-warn">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            {{ m.expired ? 'Your membership has expired.' : m.daysLeft + (m.daysLeft === 1 ? ' day left to renew.' : ' days left to renew.') }}
+          </p>
+        }
+
+        <div class="mem-actions">
+          <button type="button" class="btn-primary" (click)="go(routes.managePlan)">Manage Plan</button>
+          <button type="button" class="btn-outline" (click)="go(routes.invoices)">View Invoice</button>
+        </div>
+      } @else {
+        <p class="mem-empty">Membership details are not available right now.</p>
+      }
+    </section>
+
+    <!-- Today at a Glance -->
+    <section class="panel">
+      <div class="panel-head">
+        <h3 class="panel-title"><i class="bi bi-grid"></i> Today at a Glance</h3>
+        <span class="head-date">{{ today | date: 'MMM d, y' }}</span>
+      </div>
+
+      <div class="glance-grid">
+        @for (g of glance; track g.label) {
+          <button type="button" class="glance tone-{{ g.tone }}" (click)="go(g.route)">
+            <span class="glance-ic"><i class="bi {{ g.icon }}"></i></span>
+            <span class="glance-txt">
+              <b>{{ g.value }}</b>
+              <small>{{ g.label }}</small>
+            </span>
+          </button>
+        }
+      </div>
+    </section>
+
+    <!-- Deadline Calendar -->
+    <section class="panel">
+      <div class="panel-head">
+        <h3 class="panel-title"><i class="bi bi-calendar3"></i> Deadline Calendar</h3>
+      </div>
+
+      <div class="cal-nav">
+        <button type="button" class="nav-btn" (click)="shiftMonth(-1)" aria-label="Previous month">
+          <i class="bi bi-chevron-left"></i>
+        </button>
+        <b class="cal-month">{{ viewDate() | date: 'MMMM y' }}</b>
+        <button type="button" class="nav-btn" (click)="shiftMonth(1)" aria-label="Next month">
+          <i class="bi bi-chevron-right"></i>
+        </button>
+      </div>
+
+      <div class="cal-grid">
+        @for (d of weekDays; track d) {
+          <span class="cal-dow">{{ d }}</span>
+        }
+        @for (c of calCells(); track c.date) {
+          <button
+            type="button"
+            class="cal-cell"
+            [class.out]="!c.inMonth"
+            [class.today]="c.isToday"
+            [class.has]="c.hasDeadline"
+            (click)="openDay(c)"
+            [attr.aria-label]="c.date + (c.hasDeadline ? ', has deadlines' : '')"
+          >
+            {{ c.day }}
           </button>
         }
       </div>
 
-      <app-resource-list
-        [items]="resourceItems"
-        [type]="activeResource"
-        [view]="resourceView"
-        (openItem)="onResourceOpen($event)"
-        (download)="onResourceDownload($event)"
-        (favToggle)="onResourceFav($event)"
-      ></app-resource-list>
+      <p class="cal-legend"><span class="dot"></span> Grant Deadline</p>
     </section>
-
-  </main>
+  </aside>
 </div>
 
-
-<div style="display:flex; flex-wrap:wrap; gap:10px; padding:20px; background:#fff;">
-  <app-buttons>Primary</app-buttons>
-  <app-buttons variant="secondary" icon="bi-download">Secondary</app-buttons>
-  <app-buttons variant="outline" icon="bi-arrow-clockwise">Outline</app-buttons>
-  <app-buttons variant="neutral" icon="bi-bookmark">Neutral</app-buttons>
-  <app-buttons variant="ghost">Ghost</app-buttons>
-  <app-buttons variant="danger">Danger</app-buttons>
-  <app-buttons variant="danger-outline">Danger outline</app-buttons>
-  <app-buttons variant="success">Success</app-buttons>
-  <app-buttons variant="navy" icon="bi-headset">Need help?</app-buttons>
-  <app-buttons variant="link" iconEnd="bi-arrow-right">Link</app-buttons>
-  <app-buttons variant="link-danger">Clear all</app-buttons>
-  <app-buttons variant="chip" icon="bi-grid" [active]="true">Chip</app-buttons>
-  <app-buttons variant="pill">Pill</app-buttons>
-  <app-buttons variant="toggle" icon="bi-circle">Toggle</app-buttons>
-  <app-buttons [loading]="true">Loading</app-buttons>
-  <app-buttons [disabled]="true">Disabled</app-buttons>
-  <app-buttons variant="neutral" [iconOnly]="true" icon="bi-bookmark" ariaLabel="Save"></app-buttons>
-  <app-buttons variant="neutral" [iconOnly]="true" [round]="true" icon="bi-heart" ariaLabel="Like"></app-buttons>
-</div>
+<!-- ================= BACK TO TOP ================= -->
+@if (showTop()) {
+  <button type="button" class="to-top" (click)="scrollToTop()" aria-label="Back to top">
+    <i class="bi bi-arrow-up"></i>
+  </button>
+}

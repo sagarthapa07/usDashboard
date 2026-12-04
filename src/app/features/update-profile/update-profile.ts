@@ -1,70 +1,116 @@
 import { isPlatformBrowser } from '@angular/common';
 import {
   AfterViewInit,
+  ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   Inject,
   OnDestroy,
   PLATFORM_ID,
+  inject,
+  signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  AbstractControl,
-  FormBuilder,
-  FormGroup,
-  ReactiveFormsModule,
-  ValidationErrors,
-  Validators,
-} from '@angular/forms';
-import { ProfileData, ProfileSectionKey } from '../../../datatype';
-import {
-  MOCK_PROFILE,
-  PROFILE_AREAS,
-  PROFILE_BADGES,
-  PROFILE_BIO_MAX,
-  PROFILE_BUDGETS,
-  PROFILE_COUNTRIES,
-  PROFILE_MIN_INTERESTS,
-  PROFILE_NOTIFICATIONS,
-  PROFILE_ORG_TYPES,
-  PROFILE_PHOTO_MAX_MB,
-  PROFILE_SECTIONS,
-  PROFILE_STATES,
-} from '../../core/mock-data';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { take } from 'rxjs';
+import { Api } from '../../core/api';
+import { RegisteredMember, UpdateMemberRequest } from '../../../datatype';
+import { Auth } from '../../core/auth';
+import { NotiPopupService, NotiType } from '../../core/notipopup';
+import { FA_STATES, PROFILE_MIN_INTERESTS } from '../../core/mock-data';
+
+interface Section {
+  key: 'personal' | 'address' | 'interests';
+  id: string;
+  label: string;
+  title: string;
+  subtitle: string;
+}
+
+interface Badge {
+  label: string;
+  ok?: boolean;
+}
 
 // Har section ke kaun se fields strength me ginne hain
 const SECTION_FIELDS: Record<string, string[]> = {
-  personal: ['name', 'role', 'email', 'phone', 'bio'],
-  org: ['org', 'orgType', 'budget', 'web'],
+  personal: ['name', 'email', 'phone'],
   address: ['address', 'city', 'zip', 'state', 'country'],
 };
 
-const atLeastOne = (c: AbstractControl): ValidationErrors | null =>
-  Array.isArray(c.value) && c.value.length ? null : { required: true };
+// API me khali value "-" ya "_" aati hai. Use khali maanna hai
+const clean = (v: unknown): string => {
+  const s = String(v ?? '').trim();
+  return /^[-_\s]*$/.test(s) ? '' : s;
+};
+
+// Areas aur States ki response me list/name ke possible keys
+const AREA_LIST_KEYS = [
+  'fundingIssues',
+  'focusIssues',
+  'focusAreas',
+  'areas',
+  'alertAreas',
+  'issues',
+];
+const AREA_NAME_KEYS = ['issue', 'issueName', 'areaName', 'name', 'title', 'label'];
+const STATE_LIST_KEYS = ['fundingStates', 'focusStates', 'states', 'alertStates', 'countries'];
+const STATE_NAME_KEYS = ['state', 'stateName', 'name', 'countryname', 'title', 'label'];
 
 @Component({
   selector: 'app-update-profile',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './update-profile.html',
   styleUrl: './update-profile.scss',
 })
 export class UpdateProfile implements AfterViewInit, OnDestroy {
-  // ----- page ka data (mock-data.ts se, baad me Api se) -----
-  sections = PROFILE_SECTIONS;
-  badges = PROFILE_BADGES;
-  orgTypes = PROFILE_ORG_TYPES;
-  budgets = PROFILE_BUDGETS;
-  states = PROFILE_STATES;
-  countries = PROFILE_COUNTRIES;
-  areas = PROFILE_AREAS;
-  notifOptions = PROFILE_NOTIFICATIONS;
-  bioMax = PROFILE_BIO_MAX;
+  private destroyRef = inject(DestroyRef);
+  private cdr = inject(ChangeDetectorRef);
+  private noti = inject(NotiPopupService);
 
+  sections: Section[] = [
+    {
+      key: 'personal',
+      id: 'pf-s-personal',
+      label: 'Personal details',
+      title: 'Personal details',
+      subtitle: 'This is how we address you and where we send grant alerts.',
+    },
+    {
+      key: 'address',
+      id: 'pf-s-addr',
+      label: 'Address',
+      title: 'Address',
+      subtitle: 'Used on invoices and for location-based grants.',
+    },
+    {
+      key: 'interests',
+      id: 'pf-s-int',
+      label: 'Funding interests',
+      title: 'Funding interests',
+      subtitle: 'The areas and states you selected in Funding Alerts.',
+    },
+  ];
+
+  stateOptions: string[] = [...FA_STATES];
   form: FormGroup;
 
+  // ----- API data -----
+  member: RegisteredMember | null = null;
+  badges: Badge[] = [];
+  interests = signal<string[]>([]); // Funding Alerts ke selected areas
+  alertStates = signal<string[]>([]); // Funding Alerts ke selected states
+
   // ----- UI state -----
+  loading = true;
+  loadError = '';
+  areasLoading = signal(true);
+  statesLoading = signal(true);
+  saving = false;
   submitted = false;
   isDirty = false;
   strength = 0;
@@ -72,13 +118,14 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
   counts: Record<string, string> = {};
   countsDone: Record<string, boolean> = {};
   activeSection = 'pf-s-personal';
-  toastMsg = '';
-  toastOn = false;
-  toastBad = false;
 
   private savedJson = '';
-  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private observer?: IntersectionObserver;
+
+  // Guards: API ek hi baar chale
+  private profileLoading = false; // profile API chal rahi ho to dobara nahi
+  private interestsLoadedFor = 0; // is memberId ke funding interests load ho chuke
+
   private beforeUnload = (e: BeforeUnloadEvent) => {
     if (this.isDirty) {
       e.preventDefault();
@@ -89,37 +136,24 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
   constructor(
     private fb: FormBuilder,
     private host: ElementRef<HTMLElement>,
+    private api: Api,
+    private auth: Auth,
     @Inject(PLATFORM_ID) private platformId: object,
   ) {
     this.form = this.fb.nonNullable.group({
       name: ['', Validators.required],
-      role: ['', Validators.required],
-      email: ['', [Validators.required, Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)]],
+      email: [{ value: '', disabled: true }],
       phone: ['', Validators.pattern(/^[+\d][\d\s\-()]{6,}$/)],
-      bio: ['', Validators.maxLength(PROFILE_BIO_MAX)],
-      org: ['', Validators.required],
-      orgType: ['', Validators.required],
-      budget: [''],
-      web: ['', Validators.pattern(/^https?:\/\/\S+\.\S+/)],
       address: ['', Validators.required],
       city: ['', Validators.required],
       zip: ['', [Validators.required, Validators.pattern(/^[A-Za-z0-9\- ]{3,10}$/)]],
       state: ['', Validators.required],
-      country: ['', Validators.required],
-      interests: [[] as string[], atLeastOne],
-      notifications: this.fb.nonNullable.group({
-        newGrants: [false],
-        deadlines: [false],
-        webinars: [false],
-        product: [false],
-      }),
-      photo: [''],
+      country: [{ value: '', disabled: true }],
     });
 
-    // Baad me: this.api.getProfile().subscribe(p => this.applyProfile(p));
-    this.applyProfile(MOCK_PROFILE);
-
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.refresh());
+
+    this.loadProfile();
   }
 
   ngAfterViewInit(): void {
@@ -144,34 +178,290 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
     if (isPlatformBrowser(this.platformId)) {
       window.removeEventListener('beforeunload', this.beforeUnload);
     }
-    if (this.toastTimer) clearTimeout(this.toastTimer);
   }
 
-  /* ---------- load / save ---------- */
-  private applyProfile(p: ProfileData): void {
-    this.form.reset(p);
+  /* =====================================================
+     LOAD: GetMemberByEmail
+     ===================================================== */
+  loadProfile(): void {
+    if (this.profileLoading) return;
+
+    const email = this.auth.getMember()?.email || this.auth.getUser()?.email || '';
+    if (!email) {
+      this.loading = false;
+      this.loadError = 'Could not find your account email. Please sign in again.';
+      return;
+    }
+
+    this.profileLoading = true;
+    this.loading = true;
+    this.loadError = '';
+
+    this.api
+      .getMemberProfileByEmail(email)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.profileLoading = false;
+          const m = res?.member;
+          if (res?.status !== 1 || !m) {
+            this.loading = false;
+            this.loadError = res?.message || 'Could not load your profile.';
+            return;
+          }
+          this.member = m;
+          this.applyMember(m);
+          this.loading = false;
+          this.cdr.markForCheck?.();
+          this.loadInterests(m.memberIndex); // guard andar hai, ek hi baar chalega
+        },
+        error: () => {
+          this.profileLoading = false;
+          this.loading = false;
+          this.loadError = 'Could not load your profile. Please try again.';
+        },
+      });
+  }
+
+  /* =====================================================
+     FUNDING INTERESTS (sirf EK baar)
+     Areas : GET ${environment.apiUrl}/Alert/GetAlertAreas?memberId=..
+     States: GET ${environment.apiUrl}/Alert/GetAlertStates?memberId=..
+     ===================================================== */
+  private loadInterests(memberIndex: number): void {
+    const id = Number(memberIndex || this.auth.getMemberId() || 0);
+    if (!id) {
+      this.areasLoading.set(false);
+      this.statesLoading.set(false);
+      this.refresh();
+      return;
+    }
+
+    // Is member ke liye pehle hi load ho chuka -> API dobara nahi
+    if (this.interestsLoadedFor === id) return;
+    this.interestsLoadedFor = id;
+
+    this.areasLoading.set(true);
+    this.statesLoading.set(true);
+
+    // Areas
+    this.api
+      .getAlertAreas(id)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.interests.set(this.safeNames(res, AREA_LIST_KEYS, AREA_NAME_KEYS));
+          this.areasLoading.set(false);
+          this.refresh();
+        },
+        error: (err) => {
+          console.error('GetAlertAreas error:', err);
+          this.interests.set([]);
+          this.areasLoading.set(false);
+          this.refresh();
+        },
+      });
+
+    // States
+    this.api
+      .getAlertStates(id)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.alertStates.set(this.safeNames(res, STATE_LIST_KEYS, STATE_NAME_KEYS));
+          this.statesLoading.set(false);
+          this.refresh();
+        },
+        error: (err) => {
+          console.error('GetAlertStates error:', err);
+          this.alertStates.set([]);
+          this.statesLoading.set(false);
+          this.refresh();
+        },
+      });
+  }
+
+  private applyMember(m: RegisteredMember): void {
+    const state = clean(m.stateProvince);
+    // State list me na ho to option bana do, warna select khali dikhega
+    if (state && !this.stateOptions.includes(state)) {
+      this.stateOptions = [...this.stateOptions, state];
+    }
+
+    this.form.reset({
+      // lastName "-" aaye to name me "-" na jude, isliye har part alag clean
+      name: [clean(m.firstName), clean(m.lastName)].filter(Boolean).join(' '),
+      email: clean(m.emailAddress),
+      phone: clean(m.phoneNumber),
+      address: clean(m.address),
+      city: clean(m.city),
+      zip: clean(m.zipPostalCode),
+      state,
+      country: clean(m.country),
+    });
+
     this.savedJson = JSON.stringify(this.form.getRawValue());
     this.submitted = false;
+    this.badges = this.buildBadges(m);
     this.refresh();
   }
 
+  private buildBadges(m: RegisteredMember): Badge[] {
+    const out: Badge[] = [];
+
+    const status = String(m.memberStatus ?? '')
+      .trim()
+      .toLowerCase();
+    if (status) {
+      const active = status === 'active';
+      out.push({
+        label: active
+          ? 'Active member'
+          : `${status.charAt(0).toUpperCase()}${status.slice(1)} member`,
+        ok: active,
+      });
+    }
+
+    if (clean(m.seletectedPlan)) out.push({ label: m.seletectedPlan });
+
+    if (m.expiryDate) {
+      const d = new Date(m.expiryDate);
+      if (!isNaN(d.getTime())) {
+        out.push({
+          label: `Expires ${d.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })}`,
+        });
+      }
+    }
+    return out;
+  }
+
+  // Kuch bhi galat aaye to loading atke nahi, khali list mil jaye
+  private safeNames(res: any, listKeys: string[], nameKeys: string[]): string[] {
+    try {
+      return this.extractNames(res, listKeys, nameKeys);
+    } catch (e) {
+      console.error('extractNames failed:', e, res);
+      return [];
+    }
+  }
+
+  // Response se naam nikalta hai (areas aur states dono ke liye)
+  private extractNames(res: any, listKeys: string[], nameKeys: string[]): string[] {
+    let list: any = [];
+
+    if (Array.isArray(res)) {
+      list = res;
+    } else {
+      const keys = [...listKeys, 'result', 'data'];
+      list = keys.map((k) => res?.[k]).find((v) => Array.isArray(v)) ?? [];
+    }
+    if (!Array.isArray(list)) return [];
+
+    return list
+      .filter((i: any) =>
+        typeof i === 'object' && i ? !!(i.isSelected ?? i.selected ?? i.checked ?? true) : true,
+      )
+      .map((i: any) => {
+        if (typeof i === 'string') return i;
+        const k = nameKeys.find((key) => typeof i?.[key] === 'string' && i[key].trim());
+        return k ? String(i[k]) : '';
+      })
+      .map((s: string) => s.trim())
+      .filter(Boolean);
+  }
+
+  /* =====================================================
+     SAVE: UpdateMember, phir profile dobara (funding APIs dobara nahi)
+     ===================================================== */
   save(): void {
+    if (this.saving) return;
+
     this.submitted = true;
     this.form.markAllAsTouched();
 
     if (this.form.invalid) {
-      this.toast('Fix the highlighted fields', true);
+      this.notify('error', 'Check your details', 'Fix the highlighted fields.');
       this.scrollToFirstError();
       return;
     }
+    if (!this.member) {
+      this.notify('error', 'Profile not loaded', 'Please wait for your profile to load.');
+      return;
+    }
 
-    const value = this.trimmed(this.form.getRawValue());
-    // Baad me: this.api.updateProfile(value).subscribe(...)
-    this.form.reset(value);
-    this.savedJson = JSON.stringify(this.form.getRawValue());
-    this.submitted = false;
-    this.refresh();
-    this.toast('Profile saved');
+    const m = this.member;
+    const v = this.form.getRawValue();
+
+    const payload: UpdateMemberRequest = {
+      memberId: String(m.memberIndex),
+      memberName: String(v['name']).trim(),
+      memberEmail: m.emailAddress || String(v['email']),
+      memberPassword: '',
+      country: m.country || String(v['country']),
+      countryId: String(m.countryIndex),
+      contactNo: String(v['phone']).trim(),
+      state: String(v['state']).trim(),
+      city: String(v['city']).trim(),
+      address: String(v['address']).trim(),
+      zipCode: String(v['zip']).trim(),
+      planId: String(m.planIndex),
+      clientTime: new Date().toISOString(),
+      refURL: m.referenceUrl || '',
+      regMode: m.countryType || '',
+      ipAddress: '',
+    };
+
+    this.saving = true;
+    this.api
+      .updateMember(payload)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.saving = false;
+          if (res?.successCode === 1) {
+            this.notify(
+              'success',
+              'Profile updated',
+              res.message || 'Your changes have been saved.',
+            );
+            this.reloadMember();
+          } else {
+            console.error('UpdateMember failed:', res);
+            this.notify('error', 'Update failed', res?.message || 'Could not update your profile.');
+          }
+        },
+        error: (err) => {
+          console.error('UpdateMember error:', err);
+          this.saving = false;
+          this.notify(
+            'error',
+            'Update failed',
+            err?.error?.message || 'Could not update your profile. Please try again.',
+          );
+        },
+      });
+  }
+
+  // Save ke baad fresh data (loading dim kiye bina)
+  private reloadMember(): void {
+    const email = this.member?.emailAddress || this.auth.getMember()?.email || '';
+    if (!email) return;
+
+    this.api
+      .getMemberProfileByEmail(email)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (res?.status === 1 && res.member) {
+            this.member = res.member;
+            this.applyMember(res.member);
+          }
+        },
+      });
   }
 
   discard(): void {
@@ -180,30 +470,10 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
     this.refresh();
   }
 
-  private trimmed(v: ProfileData): ProfileData {
-    const out = { ...v } as unknown as Record<string, unknown>;
-    Object.keys(out).forEach((k) => {
-      if (typeof out[k] === 'string') out[k] = (out[k] as string).trim();
-    });
-    return out as unknown as ProfileData;
-  }
-
   /* ---------- template helpers ---------- */
   bad(name: string): boolean {
     const c = this.form.get(name);
     return !!c && c.invalid && (c.touched || this.submitted);
-  }
-
-  get bioLength(): number {
-    return (this.form.get('bio')?.value || '').length;
-  }
-
-  get interests(): string[] {
-    return this.form.get('interests')?.value || [];
-  }
-
-  get photo(): string {
-    return this.form.get('photo')?.value || '';
   }
 
   get initials(): string {
@@ -223,49 +493,11 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
   }
 
   get heroSub(): string {
-    const v = this.form.value;
-    return [v.role, v.org].filter(Boolean).join(' at ') || 'Add your role and organization';
+    return this.form.get('email')?.value || '';
   }
 
-  get interestsBad(): boolean {
-    const c = this.form.get('interests');
-    return !!c && c.invalid && (c.touched || this.submitted);
-  }
-
-  isPicked(area: string): boolean {
-    return this.interests.includes(area);
-  }
-
-  toggleInterest(area: string): void {
-    const c = this.form.get('interests')!;
-    const cur: string[] = c.value || [];
-    c.setValue(cur.includes(area) ? cur.filter((a) => a !== area) : [...cur, area]);
-    c.markAsDirty();
-    c.markAsTouched();
-  }
-
-  countFor(key: ProfileSectionKey): string {
+  countFor(key: string): string {
     return this.counts[key] ?? '';
-  }
-
-  /* ---------- photo ---------- */
-  onFile(ev: Event): void {
-    const input = ev.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-
-    if (file.size > PROFILE_PHOTO_MAX_MB * 1024 * 1024) {
-      this.toast(`Choose an image under ${PROFILE_PHOTO_MAX_MB} MB`, true);
-      input.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      this.form.patchValue({ photo: String(reader.result) });
-      this.form.get('photo')?.markAsDirty();
-    };
-    reader.readAsDataURL(file);
-    input.value = '';
   }
 
   /* ---------- scroll ---------- */
@@ -280,9 +512,9 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
   private scrollToFirstError(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     setTimeout(() => {
-      const el = this.host.nativeElement.querySelector('.pf-bad, .pf-int-bad') as HTMLElement | null;
+      const el = this.host.nativeElement.querySelector('.pf-bad') as HTMLElement | null;
       el?.scrollIntoView({ block: 'center' });
-      el?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      el?.querySelector<HTMLElement>('input, select, textarea')?.focus();
     });
   }
 
@@ -292,11 +524,12 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
 
     let done = 0;
     let total = 0;
+
     Object.keys(SECTION_FIELDS).forEach((key) => {
       const fields = SECTION_FIELDS[key];
       const ok = fields.filter((f) => {
         const c = this.form.get(f)!;
-        return String(c.value).trim() !== '' && c.valid;
+        return clean(c.value) !== '' && (c.disabled || c.valid);
       }).length;
       done += ok;
       total += fields.length;
@@ -304,11 +537,12 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
       this.countsDone[key] = ok === fields.length;
     });
 
-    const ni = this.interests.length;
+    const ni = this.interests().length;
+    const ns = this.alertStates().length;
     done += Math.min(ni, PROFILE_MIN_INTERESTS);
     total += PROFILE_MIN_INTERESTS;
-    this.counts['interests'] = `${ni} picked`;
-    this.countsDone['interests'] = ni > 0;
+    this.counts['interests'] = `${ni} areas, ${ns} states`;
+    this.countsDone['interests'] = ni > 0 && ns > 0;
 
     this.strength = Math.round((done / total) * 100);
     this.strengthText =
@@ -317,15 +551,13 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
         : this.strength >= 70
           ? 'Almost there'
           : 'Add a few more details';
+
+    this.cdr.markForCheck?.();
   }
 
-  /* ---------- toast ---------- */
-  private toast(msg: string, bad = false): void {
-    this.toastMsg = msg;
-    this.toastBad = bad;
-    this.toastOn = true;
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toastOn = false), 2400);
+  /* ---------- notification popup ---------- */
+  private notify(type: NotiType, title: string, message: string): void {
+    this.noti[type](title, message);
   }
 
   /* ---------- Ctrl+S ---------- */

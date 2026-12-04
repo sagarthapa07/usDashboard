@@ -289,6 +289,32 @@
   display: flex;
   gap: 8px;
   align-items: center;
+
+  &.err {
+    background: #fef2f2;
+    color: var(--dangerClr);
+    border-color: #fecaca;
+  }
+}
+
+/* =============== LOADING =============== */
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--mutedClr);
+  font-size: var(--bodyFont);
+
+  i {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* =============== SAVED SEARCHES =============== */
@@ -359,6 +385,12 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
+  transition: opacity 0.15s;
+
+  &.is-loading {
+    opacity: 0.5;
+    pointer-events: none;
+  }
 }
 
 .gcard {
@@ -399,6 +431,13 @@
   place-items: center;
   color: var(--whiteClr);
   font-size: 34px;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 
   &.t-grant {
     background: linear-gradient(135deg, #3f74bb, var(--primaryClr));

@@ -50,24 +50,6 @@
   margin-top: 18px;
 }
 
-.lt-list-head select {
-  appearance: none;
-  padding-right: 36px;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  background-color: var(--cardBgClr);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 16px;
-}
-
-.lt-list-head select:focus {
-  outline: none;
-  border-color: var(--primaryClr);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primaryClr) 15%, transparent);
-}
-
 .lt-range {
   grid-column: span 2;
   display: flex;
@@ -126,16 +108,28 @@
   }
 
   select {
+    appearance: none;
     min-width: 150px;
     height: 32px;
     padding: 0 28px 0 8px;
     font: inherit;
     font-size: var(--smallFont);
     color: var(--textClr);
+    text-overflow: ellipsis;
+    cursor: pointer;
     border: var(--border);
     border-radius: var(--radiusSm);
+    background-color: var(--cardBgClr);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
     background-position: right 8px center;
     background-size: 14px;
+
+    &:focus {
+      outline: none;
+      border-color: var(--primaryClr);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--primaryClr) 15%, transparent);
+    }
   }
 }
 
@@ -197,6 +191,10 @@
 
     &.soon {
       color: var(--warningClr);
+    }
+
+    &.closed {
+      color: var(--dangerClr);
     }
   }
 
@@ -362,7 +360,8 @@
   }
 }
 
-/* Buttons hamesha panel ke bottom me (scroll par bhi dikhte hain) */
+/* Buttons hamesha panel ke bottom me (scroll par bhi dikhte hain).
+   Bottom margin 0 hai kyunki panel ka bottom padding 0 hai. */
 .d-actions {
   position: sticky;
   bottom: 0;
@@ -370,7 +369,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 12px -22px -22px; /* panel ke padding tak failao */
+  margin: 12px -22px 0; /* sirf left/right panel ke padding tak failao */
   padding: 14px 22px;
   background: var(--cardBgClr);
   border-top: var(--border);
@@ -378,8 +377,7 @@
 }
 
 /* =============== Mobile-only controls =============== */
-.lt-filter-toggle,
-.d-back {
+.lt-filter-toggle {
   display: none;
 }
 
@@ -397,6 +395,7 @@
   }
 }
 
+/* NOTE: ye breakpoint (900px) TS ke MOBILE_BREAKPOINT ke saath same rehna chahiye */
 @media (max-width: 900px) {
   .lt-split {
     grid-template-columns: 1fr;
@@ -460,52 +459,9 @@
     display: grid;
   }
 
+  /* Mobile par preview panel nahi, card tap par seedha full details page khulta hai */
   .lt-detail {
     display: none;
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
-
-  /* Mobile: margin base rule jaisa hi hai, sirf padding thoda kam */
-  .d-actions {
-    padding: 12px 22px;
-  }
-
-  .d-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 14px;
-    padding: 6px 10px 6px 4px;
-    font: 600 var(--bodyFont) var(--fontFamily);
-    color: var(--primaryClr);
-    background: none;
-    border: 0;
-    border-radius: var(--radiusSm);
-    cursor: pointer;
-
-    &:hover {
-      background: var(--primaryLightClr);
-    }
-  }
-
-  /* ye block hamesha neeche rahe */
-  .lt-page.detail-open {
-    .lt-hero,
-    .lt-filter-toggle,
-    .lt-filter,
-    .lt-list {
-      display: none;
-    }
-
-    .lt-detail {
-      display: block;
-    }
-
-    .lt-split {
-      margin-top: 0;
-    }
   }
 }
 
@@ -529,7 +485,7 @@
   }
 
   .d-actions {
-    margin: 12px -16px -16px;
+    margin: 12px -16px 0;
     padding: 12px 16px;
   }
 }

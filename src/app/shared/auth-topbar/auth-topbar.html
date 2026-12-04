@@ -1,0 +1,22 @@
+<header class="tb">
+  <div class="tb-in">
+    <a class="tb-logo" routerLink="/">
+      <img src="/logo/logo.png" alt="GrantsforUS" />
+    </a>
+
+    <nav class="tb-nav">
+      @for (l of links; track l.label) {
+        <a
+          [routerLink]="l.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: l.path === '/' }"
+          >{{ l.label }}</a
+        >
+      }
+
+      @if (!onLogin) {
+        <a class="tb-btn" [routerLink]="btnLink">{{ btnLabel }}</a>
+      }
+    </nav>
+  </div>
+</header>

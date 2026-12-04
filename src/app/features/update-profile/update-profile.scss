@@ -185,6 +185,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 9px 10px;
     border-radius: var(--radiusSm);
     color: var(--menuTextClr);
@@ -206,6 +207,7 @@
     font-size: var(--pfFs115);
     color: var(--mutedClr);
     font-weight: 500;
+    white-space: nowrap;
 
     &.pf-done {
       color: var(--successClr);
@@ -332,6 +334,22 @@ textarea.pf-in {
       border-color: var(--primaryClr);
       color: var(--whiteClr);
     }
+  }
+}
+
+/* ---------- funding interests: Areas / States blocks ---------- */
+.pf-sub {
+  & + .pf-sub {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: var(--border);
+  }
+
+  h3 {
+    font-size: var(--pfFs13);
+    font-weight: 600;
+    color: var(--menuTextClr);
+    margin-bottom: 10px;
   }
 }
 
@@ -494,33 +512,6 @@ textarea.pf-in {
   }
 }
 
-/* ---------- toast ---------- */
-.pf-toast {
-  position: fixed;
-  top: calc(var(--topbarHeight) + 10px + env(safe-area-inset-top, 0px));
-  right: 20px;
-  background: var(--successClr);
-  color: var(--whiteClr);
-  padding: 11px 18px;
-  border-radius: 10px;
-  font-weight: 600;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--successClr) 30%, transparent);
-  opacity: 0;
-  transform: translateY(-12px);
-  pointer-events: none;
-  transition: all 0.3s;
-  z-index: 50;
-
-  &.pf-on {
-    opacity: 1;
-    transform: none;
-  }
-  &.pf-toast-bad {
-    background: var(--dangerClr);
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--dangerClr) 30%, transparent);
-  }
-}
-
 :focus-visible {
   outline: 2px solid var(--primaryClr);
   outline-offset: 2px;
@@ -571,13 +562,72 @@ textarea.pf-in {
   .pf-bar {
     padding: 10px;
   }
-  .pf-toast {
-    right: 12px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
   }
+}
+
+/* ---------- loading / error ---------- */
+.pf-loading .pf-grid,
+.pf-loading .pf-hero {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.pf-load-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--dangerClr);
+  border-radius: var(--radiusSm);
+  background: var(--cardBgClr);
+  color: var(--dangerClr);
+  font-weight: 500;
+}
+
+/* ---------- disabled inputs (email / country) ---------- */
+.pf-in:disabled {
+  background: var(--primaryLightClr);
+  color: var(--menuTextClr);
+  cursor: not-allowed;
+}
+
+/* ---------- selected interests (read-only chips) ---------- */
+.pf-chips .pf-chip.pf-static {
+  background: var(--primaryLightClr);
+  border-color: var(--primaryLightClr);
+  color: var(--primaryClr);
+  cursor: default;
+}
+
+.pf-link {
+  display: inline-block;
+  margin-top: 18px;
+  color: var(--primaryClr);
+  font-weight: 600;
+  font-size: var(--pfFs13);
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.pf-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---------- bottom actions ---------- */
+.pf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+  margin-bottom: 80px; /* neeche wali unsaved bar se na takraye */
 }

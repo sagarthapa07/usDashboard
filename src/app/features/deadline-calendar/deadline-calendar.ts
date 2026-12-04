@@ -12,7 +12,18 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { EMPTY, Subscription, catchError, from, map, mergeMap } from 'rxjs';
+import {
+  EMPTY,
+  Observable,
+  Subscription,
+  catchError,
+  from,
+  map,
+  mergeMap,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import {
   CalCell,
   CalFilter,
@@ -62,7 +73,7 @@ export class DeadlineCalendar implements OnInit {
   // TODO: user ka IP kahin se lena (production se pehle zaroor badlo)
   private readonly userIp = '115.247.76.82';
 
-  // FIX: cookie se ek baar (ngOnInit me) padhte hain, template ke har change detection me nahi
+  // Cookie se ek baar (ngOnInit me) padhte hain, template ke har change detection me nahi
   private memberId = 0; // numeric id -> detail + bookmark API
   private memberKey = ''; // encrypted key -> list API
 
@@ -111,7 +122,7 @@ export class DeadlineCalendar implements OnInit {
   viewYear = parse(this.today).getFullYear();
   viewMonth = parse(this.today).getMonth(); // 0 = Jan
 
-  // FIX: getter ki jagah field. buildCalendar() me ek baar compute hota hai
+  // monthLabel + cells buildCalendar() me ek baar compute hote hain
   monthLabel = '';
   cells: CalCell[] = [];
 
@@ -123,7 +134,7 @@ export class DeadlineCalendar implements OnInit {
   cards: GrantCardData[] = [];
   pagedCards: GrantCardData[] = [];
   totalItems = 0;
-  // FIX: true se start, taaki SSR par "No grants" empty state flash na ho
+  // true se start, taaki SSR par "No grants" empty state flash na ho
   loading = true;
   error = '';
 
@@ -153,22 +164,48 @@ export class DeadlineCalendar implements OnInit {
   // Server se pata chali favorite state (id -> true/false)
   private favKnown = new Map<number | string, boolean>();
 
-  // FIX: jin grants ka favorite-state re-fetch chal raha hai
+  // Jin grants ka favorite-state re-fetch chal raha hai
   private refreshing = new Set<number | string>();
 
   // Grid ki favorite-sync calls (cancel karne ke liye)
   private syncSub?: Subscription;
 
   ngOnInit(): void {
-    // FIX: ek baar cache
-    this.memberId = this.auth.getMemberId();
-    this.memberKey = this.auth.getMemberKey();
-
     this.buildCalendar();
 
     if (this.isBrowser) {
-      this.loadGrants();
+      this.memberKey = this.auth.getMemberKey();
+
+      // memberId pehle resolve hoga, phir list load
+      // (taaki detail / favorite-sync API ko sahi memberId jaye aur Saved status sahi aaye)
+      this.resolveMemberId()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.loadGrants());
     }
+  }
+
+  /* =====================================================
+     MEMBER ID (number) - auth se, nahi mila to cookie key decrypt karke
+     ===================================================== */
+  private resolveMemberId(): Observable<number> {
+    if (this.memberId) return of(this.memberId);
+
+    const fromAuth = this.auth.getMemberId();
+    if (fromAuth) {
+      this.memberId = fromAuth;
+      return of(fromAuth);
+    }
+
+    const key = this.memberKey || this.auth.getMemberKey();
+    if (!key) return of(0);
+
+    return this.api.decryptData(key).pipe(
+      map((res) => Number(res?.data) || 0),
+      tap((id) => {
+        if (id) this.memberId = id;
+      }),
+      catchError(() => of(0)),
+    );
   }
 
   /* =====================================================
@@ -210,7 +247,7 @@ export class DeadlineCalendar implements OnInit {
           });
           this.sortCards();
 
-          // FIX: 1 page ho to asli count dikhao, warna "Showing 3 of 12" aata tha
+          // 1 page ho to asli count dikhao, warna "Showing 3 of 12" aata tha
           const pages = res.pageCount ?? 0;
           this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
           this.loading = false;
@@ -393,7 +430,7 @@ export class DeadlineCalendar implements OnInit {
       });
   }
 
-  // FIX: favorite state pata nahi ho (detail API fail hui thi) to click par dobara fetch
+  // Favorite state pata nahi ho (detail API fail hui thi) to click par dobara fetch
   private refreshFav(g: GrantCardData): void {
     if (this.refreshing.has(g.id)) return;
     const slug = friendlyUrl(g.url);
@@ -452,29 +489,35 @@ export class DeadlineCalendar implements OnInit {
   }
 
   private saveGrant(g: GrantCardData): void {
-    const memberId = this.memberId;
-    if (!memberId) {
-      this.showToast('Please log in to save grants.', true);
-      return;
-    }
+    if (this.saving.has(g.id)) return;
 
     this.saving.add(g.id);
     g.isFav = true; // turant UI me saved dikhao
     this.cdr.markForCheck();
 
-    this.api
-      .addBookmark({
-        memberId,
-        bookmarkId: 0,
-        referenceId: Number(g.id),
-        recordType: 'Funding opportunity',
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) =>
+          memberId
+            ? this.api.addBookmark({
+                memberId,
+                bookmarkId: 0,
+                referenceId: Number(g.id),
+                recordType: 'Funding opportunity',
+              })
+            : of(null),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (res) => {
           this.saving.delete(g.id);
 
-          if (res?.successCode === 1) {
+          // null = memberId mila hi nahi (user logged in nahi hai)
+          if (res === null) {
+            g.isFav = false;
+            this.showToast('Please log in to save grants.', true);
+          } else if (res.successCode === 1) {
             const favId = res.result?.favoriteId;
             if (favId) this.favoriteIds.set(g.id, favId);
             this.favKnown.set(g.id, true);
@@ -482,7 +525,7 @@ export class DeadlineCalendar implements OnInit {
             this.showToast(res.message || 'Saved successfully');
           } else {
             g.isFav = false; // server ne mana kiya to wapas
-            this.showToast(res?.message || 'Could not save this grant. Please try again.', true);
+            this.showToast(res.message || 'Could not save this grant. Please try again.', true);
           }
           this.cdr.markForCheck();
         },
@@ -499,7 +542,7 @@ export class DeadlineCalendar implements OnInit {
   private removeGrant(g: GrantCardData): void {
     const favoriteId = this.favoriteIds.get(g.id);
 
-    // FIX: favoriteId nahi mili (save response me nahi aayi thi) to detail API se uthao, phir remove
+    // favoriteId nahi mili (save response me nahi aayi thi) to detail API se uthao, phir remove
     if (!favoriteId) {
       this.resolveFavoriteIdThenRemove(g);
       return;
@@ -577,8 +620,16 @@ export class DeadlineCalendar implements OnInit {
       });
   }
 
-  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai)
+  // Right side notification popup (<app-noti-popup /> app.html me ek baar lagana hai).
+  // Same toast 1.5 sec ke andar dobara na dikhe.
+  private lastToast = '';
+  private lastToastAt = 0;
   private showToast(msg: string, err = false): void {
+    const now = Date.now();
+    if (msg === this.lastToast && now - this.lastToastAt < 1500) return;
+    this.lastToast = msg;
+    this.lastToastAt = now;
+
     if (err) {
       this.noti.error(msg);
     } else {
@@ -593,14 +644,14 @@ export class DeadlineCalendar implements OnInit {
     return daysBetween(g.deadline || this.today, this.today);
   }
 
-  // FIX: past date par neutral (u3). Baaki: 7 din tak red, 15 din tak orange, baaki blue
+  // Past date par neutral (u3). Baaki: 7 din tak red, 15 din tak orange, baaki blue
   urgency(g: GrantCardData): Urgency {
     const d = this.daysLeft(g);
     if (d < 0) return 'u3';
     return d <= 7 ? 'u1' : d <= 15 ? 'u2' : 'u3';
   }
 
-  // FIX: past date par "Closed", aaj "Today"
+  // Past date par "Closed", aaj "Today"
   leftLabel(g: GrantCardData): string {
     const d = this.daysLeft(g);
     if (d < 0) return 'Closed';
@@ -617,7 +668,7 @@ export class DeadlineCalendar implements OnInit {
     return !!this.detail?.ongoing;
   }
 
-  // FIX: urgency ke red rule (<= 7 din) ke saath same, aur past date par false
+  // urgency ke red rule (<= 7 din) ke saath same, aur past date par false
   isClosingSoon(g: GrantCardData): boolean {
     if (this.isOngoing()) return false;
     const d = daysBetween(this.deadlineOf(g) || this.today, this.today);
@@ -635,7 +686,7 @@ export class DeadlineCalendar implements OnInit {
         case 'title':
           return a.title.localeCompare(b.title);
         default:
-          // FIX: string compare ki jagah date compare (format kuch bhi ho)
+          // string compare ki jagah date compare (format kuch bhi ho)
           return (Date.parse(b.posted ?? '') || 0) - (Date.parse(a.posted ?? '') || 0);
       }
     });
@@ -653,7 +704,7 @@ export class DeadlineCalendar implements OnInit {
   /* =====================================================
      CALENDAR
      ===================================================== */
-  // FIX: monthLabel + cells ek baar compute (mahina / today badalne par), har CD me nahi
+  // monthLabel + cells ek baar compute (mahina / today badalne par), har CD me nahi
   private buildCalendar(): void {
     this.monthLabel = new Date(this.viewYear, this.viewMonth, 1).toLocaleDateString('en-US', {
       month: 'long',

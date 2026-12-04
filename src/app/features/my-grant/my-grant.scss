@@ -21,9 +21,9 @@ button {
   justify-content: center;
   padding: 11px 18px;
   border: 0;
-  border-radius: var(--radiusSm, 8px);
+  border-radius: var(--radiusSm);
   background: var(--primaryClr);
-  color: var(--whiteClr, #fff);
+  color: var(--whiteClr);
   font-weight: 700;
   font-size: var(--bodyFont);
   &:hover {
@@ -95,17 +95,14 @@ button {
   }
 
   &.dark {
-    background: #14284b;
-    border-color: #14284b;
+    background: var(--deepNavyClr);
+    border-color: var(--deepNavyClr);
     .num,
     b,
     small {
-      color: #fff;
+      color: var(--whiteClr);
     }
-    .next small {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    small {
       opacity: 0.9;
     }
   }
@@ -157,6 +154,7 @@ button {
 
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   background: var(--bgClr);
@@ -171,7 +169,7 @@ button {
     font: 600 var(--bodyFont) var(--fontFamily);
     &.active {
       background: var(--primaryClr);
-      color: var(--whiteClr, #fff);
+      color: var(--whiteClr);
     }
     &:hover:not(.active) {
       background: var(--primaryLightClr);
@@ -235,52 +233,28 @@ button {
 }
 
 .thumb {
-  position: relative;
   width: 128px;
   height: 96px;
-  border-radius: 8px;
+  border-radius: var(--radiusSm);
+  overflow: hidden;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--whiteClr);
   font-size: 36px;
-  &.th-bank {
-    background: linear-gradient(135deg, #6b7699, #3a4569);
-  }
-  &.th-star {
-    background: linear-gradient(135deg, #a23fcc, #6d2aa8);
-  }
-  &.th-edu {
-    background: linear-gradient(135deg, #12b088, #07806b);
-  }
+  background: linear-gradient(135deg, #6b7699, #3a4569);
 
-  .heart {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: #fff;
-    color: var(--mutedClr);
-    font-size: 13px;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
-    &.on {
-      color: #e11d48;
-    }
-    &:hover {
-      color: #e11d48;
-    }
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 }
 
 .info {
   min-width: 0;
   h3 {
-    margin: 0 0 3px;
+    margin: 0 0 8px;
     font: 700 16px/1.35 var(--fontFamily);
     color: var(--textClr);
     cursor: pointer;
@@ -292,19 +266,6 @@ button {
       outline-offset: 2px;
     }
   }
-  .desc {
-    margin: 0 0 5px;
-    font-size: 13px;
-    color: var(--mutedClr);
-  }
-  .donor {
-    display: inline-block;
-    margin-top: 5px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--primaryClr);
-    text-decoration: underline;
-  }
 }
 
 .meta {
@@ -313,39 +274,20 @@ button {
   align-items: center;
   gap: 6px 14px;
   font-size: 13px;
-  span {
+
+  .tag {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--primaryLightClr);
+    color: var(--primaryClr);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .dom {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-  }
-  .amt {
-    color: var(--successClr);
-    font-weight: 600;
-  }
-  .due {
-    color: var(--dangerClr);
-    font-weight: 600;
-  }
-  .cat {
     color: var(--menuTextClr);
-  }
-  .chip {
-    padding: 2px 10px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 700;
-    &.ok {
-      background: #e1f6ea;
-      color: #0f7a3e;
-    }
-    &.soon {
-      background: #fff1e0;
-      color: #b45309;
-    }
-    &.expired {
-      background: #fdeaea;
-      color: var(--dangerClr);
-    }
   }
 }
 
@@ -354,21 +296,14 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    width: 100%;
-    border-radius: 6px;
-    font-size: 13px;
-    font-weight: 600;
-  }
   .b-view {
+    width: 100%;
     padding: 10px 8px;
     border: 1px solid var(--primaryClr);
+    border-radius: 6px;
     background: var(--primaryClr);
-    color: var(--whiteClr, #fff);
+    color: var(--whiteClr);
+    font-size: 13px;
     font-weight: 700;
     line-height: 1.25;
     text-align: center;
@@ -376,32 +311,55 @@ button {
       filter: brightness(1.1);
     }
   }
-  .b-remove {
+  .b-remove,
+  .b-archive {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
     padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    &:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  }
+  .b-remove {
     border: 1px solid var(--primaryClr);
     background: var(--primaryLightClr);
     color: var(--primaryClr);
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--primaryClr);
-      color: var(--whiteClr, #fff);
+      color: var(--whiteClr);
     }
   }
   .b-archive {
-    padding: 7px 8px;
     border: var(--border);
     background: var(--cardBgClr);
     color: var(--menuTextClr);
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--bgClr);
       border-color: var(--primaryClr);
+    }
+    /* archive ho chuka hai */
+    &.on {
+      background: var(--primaryLightClr);
+      border-color: var(--primaryClr);
+      color: var(--primaryClr);
     }
   }
 }
 
-/* =============== EMPTY =============== */
-.empty {
+/* =============== EMPTY / LOADING / ERROR =============== */
+.empty,
+.state {
   text-align: center;
   padding: 48px 16px;
+  border-top: var(--border);
+  margin-top: 14px;
   > i {
     font-size: 34px;
     color: var(--mutedClr);
@@ -414,6 +372,19 @@ button {
   p {
     color: var(--mutedClr);
     margin: 0 0 14px;
+  }
+}
+.empty {
+  margin-top: 0;
+}
+
+.spin {
+  display: inline-block;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -441,7 +412,6 @@ button {
   .head {
     padding: 18px 16px;
   }
-
   .item {
     grid-template-columns: 1fr;
   }
@@ -449,7 +419,10 @@ button {
     width: 100%;
     height: 120px;
   }
-  .acts {
-    flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
   }
 }

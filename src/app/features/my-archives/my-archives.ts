@@ -1,110 +1,162 @@
-import { DatePipe, NgClass } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
-import { ArchivedGrantItem, SortKey, SortOption } from '../../../datatype';
-import { MOCK_MY_ARCHIVES } from '../../core/mock-data';
-
-type FilterKey = 'all' | 'open' | 'closed';
+import { ArchiveApiItem, ArchiveSortKey, ArchiveSortOption } from '../../../datatype';
+import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
+import { NotiPopupService, NotiType } from '../../core/notipopup';
 
 @Component({
   selector: 'app-my-archives',
-  imports: [FormsModule, NgClass, DatePipe],
+  imports: [FormsModule],
   templateUrl: './my-archives.html',
   styleUrl: './my-archives.scss',
 })
-export class MyArchives {
-  sortOptions: SortOption[] = [
-    { key: 'newest', label: 'Recently archived' },
-    { key: 'deadline', label: 'Deadline: soonest' },
-    { key: 'title', label: 'Title: A to Z' },
+export class MyArchives implements OnInit {
+  private router = inject(Router);
+  private api = inject(Api);
+  private auth = inject(Auth);
+  private noti = inject(NotiPopupService);
+
+  sortOptions: ArchiveSortOption[] = [
+    { key: 'recent', label: 'Default order' },
+    { key: 'az', label: 'Title: A to Z' },
+    { key: 'za', label: 'Title: Z to A' },
   ];
 
-  closingDays = 14; // itne din ya kam bache to chip orange dikhega
+  items = signal<ArchiveApiItem[]>([]);
+  keyword = signal('');
+  sortKey = signal<ArchiveSortKey>('recent');
 
-  // Baad me Api se aayega: this.api.getArchivedGrants()
-  items: ArchivedGrantItem[] = MOCK_MY_ARCHIVES.map((x) => ({ ...x }));
+  loading = signal(true);
+  errorMsg = signal('');
 
-  filter: FilterKey = 'all';
-  keyword = '';
-  sortKey: SortKey = 'newest';
-  confirmId: string | number | null = null; // Delete ke liye 2-step confirm
-
-  constructor(private router: Router) {}
-
-  /* ---------- helpers ---------- */
-  daysLeft(deadline: string): number {
-    const today = new Date().toISOString().slice(0, 10);
-    const ms =
-      new Date(deadline + 'T00:00:00Z').getTime() - new Date(today + 'T00:00:00Z').getTime();
-    return Math.round(ms / 86_400_000);
-  }
-
-  daysText(g: ArchivedGrantItem): string {
-    const d = this.daysLeft(g.deadline);
-    if (d < 0) return 'Closed';
-    if (d === 0) return 'Closes today';
-    return `${d} day${d > 1 ? 's' : ''} left`;
-  }
-
-  chipClass(g: ArchivedGrantItem): string {
-    const d = this.daysLeft(g.deadline);
-    if (d < 0) return 'expired';
-    if (d <= this.closingDays) return 'soon';
-    return 'ok';
-  }
-
-  /* ---------- stats ---------- */
-  get openCount(): number {
-    return this.items.filter((x) => this.daysLeft(x.deadline) >= 0).length;
-  }
-
-  get lastArchived(): ArchivedGrantItem | null {
-    const sorted = [...this.items].sort((a, b) => b.archivedOn.localeCompare(a.archivedOn));
-    return sorted[0] ?? null;
-  }
+  confirmId = signal<string | null>(null); // Delete ke liye 2-step confirm
+  busyId = signal<string | null>(null); // jis item par API chal rahi hai
 
   /* ---------- list ---------- */
-  get filtered(): ArchivedGrantItem[] {
-    const kw = this.keyword.trim().toLowerCase();
+  filtered = computed(() => {
+    const kw = this.keyword().trim().toLowerCase();
+    const all = this.items();
+    const list = kw ? all.filter((x) => x.title.toLowerCase().includes(kw)) : [...all];
 
-    const list = this.items.filter((x) => {
-      const d = this.daysLeft(x.deadline);
-      if (this.filter === 'open' && d < 0) return false;
-      if (this.filter === 'closed' && d >= 0) return false;
-      if (kw && !`${x.title} ${x.donor} ${x.category}`.toLowerCase().includes(kw)) return false;
-      return true;
-    });
+    const key = this.sortKey();
+    if (key === 'az') return list.sort((a, b) => a.title.localeCompare(b.title));
+    if (key === 'za') return list.sort((a, b) => b.title.localeCompare(a.title));
+    return list; // API ka order
+  });
 
-    return list.sort((a, b) => {
-      if (this.sortKey === 'title') return a.title.localeCompare(b.title);
-      if (this.sortKey === 'deadline') return a.deadline.localeCompare(b.deadline);
-      return b.archivedOn.localeCompare(a.archivedOn);
+  ngOnInit(): void {
+    this.load();
+  }
+
+  /* ---------- notification ---------- */
+  // NOTE: NotiPopupService ka method naam / arguments alag ho to sirf yahi badalna
+  private toast(type: NotiType, title: string, message: string): void {
+    this.noti.show(type, title, message);
+  }
+
+  /* ---------- API ---------- */
+  // silent = true: delete ke baad list chupchap refresh (loading screen nahi dikhegi)
+  load(silent = false): void {
+    const memberKey = this.auth.getMemberKey();
+
+    if (!memberKey) {
+      this.loading.set(false);
+      this.errorMsg.set('Please log in again to see your archive.');
+      return;
+    }
+
+    if (!silent) this.loading.set(true);
+    this.errorMsg.set('');
+
+    this.api.getArchives(memberKey).subscribe({
+      next: (res) => {
+        if (res?.status === 1) {
+          this.items.set(res.archives ?? []);
+        } else {
+          this.items.set([]);
+          this.errorMsg.set(res?.message || 'Could not load archived grants.');
+        }
+        this.loading.set(false);
+      },
+      error: () => {
+        this.errorMsg.set('Could not load archived grants. Please try again.');
+        this.loading.set(false);
+      },
     });
+  }
+
+  /* ---------- helpers ---------- */
+  // "opportunity/op/<slug>" -> "<slug>"
+  slugOf(g: ArchiveApiItem): string {
+    return g.url.split('/').filter(Boolean).pop() ?? '';
   }
 
   /* ---------- actions ---------- */
-  setFilter(f: FilterKey): void {
-    this.filter = f;
-  }
-
-  restore(g: ArchivedGrantItem): void {
-    this.items = this.items.filter((x) => x.id !== g.id); // Baad me Api: restore to My Grants
+  // Archive se hatao (grant My Grants me wapas dikhega)
+  restore(g: ArchiveApiItem): void {
+    this.removeFromArchive(g, 'restore');
   }
 
   // Pehle click par "Confirm?", dusre click par delete
-  askDelete(g: ArchivedGrantItem): void {
-    if (this.confirmId === g.id) {
-      this.items = this.items.filter((x) => x.id !== g.id); // Baad me Api: delete permanently
-      this.confirmId = null;
+  askDelete(g: ArchiveApiItem): void {
+    if (this.confirmId() === g.recordIndex) {
+      this.confirmId.set(null);
+      this.removeFromArchive(g, 'delete');
     } else {
-      this.confirmId = g.id;
+      this.confirmId.set(g.recordIndex);
     }
   }
 
-  viewGrant(g: ArchivedGrantItem): void {
-    this.router.navigate(['/grant', g.grantId]);
+  private removeFromArchive(g: ArchiveApiItem, mode: 'restore' | 'delete'): void {
+    if (this.busyId()) return;
+
+    const memberKey = this.auth.getMemberKey();
+    if (!memberKey) {
+      this.toast('error', 'Session expired', 'Please log in again.');
+      return;
+    }
+
+    this.busyId.set(g.recordIndex);
+
+    this.api
+      .deleteArchive({
+        memberIndex: memberKey,
+        refIndex: g.refIndex,
+        refType: g.refType,
+      })
+      .subscribe({
+        next: (res) => {
+          this.busyId.set(null);
+
+          if (res?.status === 1) {
+            if (mode === 'restore') {
+              this.toast('success', 'Grant restored', 'The grant is back in My Grants.');
+            } else {
+              this.toast('success', 'Grant deleted', 'The grant was removed from your archive.');
+            }
+            // Delete ke baad list API dobara chalegi
+            this.load(true);
+          } else {
+            this.toast('error', 'Something went wrong', res?.message || 'Please try again.');
+          }
+        },
+        error: () => {
+          this.busyId.set(null);
+          this.toast('error', 'Something went wrong', 'Please try again.');
+        },
+      });
+  }
+
+  resetSearch(): void {
+    this.keyword.set('');
+  }
+
+  viewGrant(g: ArchiveApiItem): void {
+    const slug = this.slugOf(g);
+    if (slug) this.router.navigate(['/grant', slug]);
   }
 
   goToMyGrants(): void {

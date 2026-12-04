@@ -9,6 +9,19 @@
     <div class="gd-main">
       <!-- ---------- Hero card ---------- -->
       <section class="gd-card gd-hero">
+        <!-- Top-right Save button -->
+        <button
+          type="button"
+          class="hero-save"
+          [class.on]="saved"
+          [disabled]="saving"
+          [attr.aria-pressed]="saved"
+          (click)="toggleSave()"
+        >
+          <i class="bi" [class.bi-bookmark]="!saved" [class.bi-bookmark-fill]="saved"></i>
+          <span>{{ saved ? 'Saved' : 'Save' }}</span>
+        </button>
+
         <div class="hero-img">
           @if (d.image) {
             <img [src]="d.image" alt="" />
@@ -161,41 +174,135 @@
 
     <!-- ============ RIGHT / SIDEBAR ============ -->
     <aside class="gd-side">
-      @if (d.focusAreas.length) {
-        <section class="gd-card side-card">
-          <h3>Focus Area(s) of Interest</h3>
-          <div class="chip-scroll">
-            @for (f of d.focusAreas; track f) {
-              <span class="chip-check"><i class="bi bi-check-circle-fill"></i>{{ f }}</span>
-            }
+      <!-- Grant Alert match % -->
+      @if (true) {
+        <section class="gd-card side-card match-card">
+          <div class="side-head plain">
+            <h3>Alert Match</h3>
           </div>
+
+          @if (alertState === 'idle') {
+            <p class="match-note">
+              <i class="bi bi-person-lock"></i> Log in to see how well this grant matches your
+              alert.
+            </p>
+          } @else if (alertState === 'loading') {
+            <p class="match-note"><i class="bi bi-hourglass-split"></i> Checking your alert...</p>
+          } @else if (alertState === 'none') {
+            <p class="match-note">
+              Set up your Grant Alert to see how well this grant matches your interests.
+            </p>
+            <button type="button" class="act" (click)="setAlert()">Set Grant Alert</button>
+          } @else if (alertState === 'error') {
+            <p class="match-note">Could not check your alert match right now.</p>
+          } @else if (alertMatch; as m) {
+            <div class="match-top">
+              <div class="match-ring" [class]="'match-ring ' + m.level" [style.--p]="m.percent">
+                <b>{{ m.percent }}%</b>
+              </div>
+              <div class="match-info">
+                <strong [class]="m.level">{{ m.label }}</strong>
+                <small>Based on your Grant Alert settings</small>
+              </div>
+            </div>
+
+            <ul class="match-list">
+              @if (m.stateTotal) {
+                <li [class.ok]="m.matchedStates.length">
+                  <i
+                    class="bi"
+                    [class.bi-check-circle-fill]="m.matchedStates.length"
+                    [class.bi-x-circle]="!m.matchedStates.length"
+                  ></i>
+                  <span>
+                    {{
+                      m.matchedStates.length
+                        ? 'State matches: ' + m.matchedStates.join(', ')
+                        : 'State does not match'
+                    }}
+                  </span>
+                </li>
+              }
+              @if (m.areaTotal) {
+                <li [class.ok]="m.matchedAreas.length">
+                  <i
+                    class="bi"
+                    [class.bi-check-circle-fill]="m.matchedAreas.length"
+                    [class.bi-x-circle]="!m.matchedAreas.length"
+                  ></i>
+                  <span>{{ m.matchedAreas.length }} of your {{ m.areaTotal }} areas match</span>
+                </li>
+              }
+            </ul>
+
+            @if (m.matchedAreas.length) {
+              <div class="chip-row match-chips">
+                @for (a of m.matchedAreas; track a) {
+                  <span class="chip">{{ a }}</span>
+                }
+              </div>
+            }
+          }
         </section>
       }
 
-      @if (d.counties.length) {
-        <section class="gd-card side-card">
-          <h3>Focus County(ies)</h3>
-          <div class="chip-row">
-            @for (c of d.counties; track c) {
-              <span class="chip">{{ c }}</span>
-            }
-          </div>
-        </section>
-      }
+      <!-- Focus Area / Counties / States: teeno ek hi design -->
+      @for (s of sideSections; track s.key) {
+        @if (itemsOf(s.key).length) {
+          <section class="gd-card side-card">
+            <div class="side-head" [class.searching]="searchOpen[s.key]">
+              @if (searchOpen[s.key]) {
+                <div class="side-search">
+                  <i class="bi bi-search"></i>
+                  <input
+                    type="text"
+                    [attr.data-key]="s.key"
+                    [placeholder]="'Search ' + s.title.toLowerCase() + '...'"
+                    [attr.aria-label]="'Search ' + s.title"
+                    [value]="searchText[s.key]"
+                    (input)="onSideSearch(s.key, $any($event.target).value)"
+                    (keydown.escape)="closeSearch(s.key)"
+                  />
+                  <button type="button" aria-label="Close search" (click)="closeSearch(s.key)">
+                    <i class="bi bi-x-lg"></i>
+                  </button>
+                </div>
+              } @else {
+                <i class="bi side-ico" [class]="s.icon"></i>
+                <span class="side-divider"></span>
+                <h3>{{ s.title }}</h3>
+                @if (hasSearch(s.key)) {
+                  <button
+                    type="button"
+                    class="side-search-btn"
+                    aria-label="Search"
+                    (click)="openSearch(s.key)"
+                  >
+                    <i class="bi bi-search"></i>
+                  </button>
+                }
+              }
+            </div>
 
-      @if (d.states.length) {
-        <section class="gd-card side-card">
-          <h3>Focus State(s)</h3>
-          <div class="chip-row">
-            @for (s of d.states; track s) {
-              <span class="chip">{{ s }}</span>
-            }
-          </div>
-        </section>
+            <div [class]="s.checks ? 'chip-scroll' : 'chip-row'">
+              @for (item of filteredOf(s.key); track item) {
+                @if (s.checks) {
+                  <span class="chip-check"><i class="bi bi-check-circle-fill"></i>{{ item }}</span>
+                } @else {
+                  <span class="chip">{{ item }}</span>
+                }
+              } @empty {
+                <span class="chip-empty">No result found</span>
+              }
+            </div>
+          </section>
+        }
       }
 
       <section class="gd-card side-card">
-        <h3>Actions</h3>
+        <div class="side-head plain">
+          <h3>Actions</h3>
+        </div>
         <div class="actions">
           <button type="button" class="act primary" (click)="visitWebsite()">
             Visit Official Website
@@ -204,7 +311,14 @@
             {{ copied ? 'Copied!' : 'Copy Grant URL' }}
           </button>
           <button type="button" class="act" (click)="setAlert()">Set Grant Alert</button>
-          <button type="button" class="act" (click)="toggleSave()">
+          <button
+            type="button"
+            class="act"
+            [class.on]="saved"
+            [disabled]="saving"
+            (click)="toggleSave()"
+          >
+            <i class="bi" [class.bi-bookmark]="!saved" [class.bi-bookmark-fill]="saved"></i>
             {{ saved ? 'Saved' : 'Save Grant' }}
           </button>
         </div>
@@ -217,7 +331,9 @@
     <h2>Grant not found</h2>
     <p>Ye grant ab available nahi hai ya link galat hai.</p>
     @if (errorMsg) {
-      <p><small>{{ errorMsg }}</small></p>
+      <p>
+        <small>{{ errorMsg }}</small>
+      </p>
     }
     <button type="button" class="act primary" (click)="goBack()">Back to Latest Grants</button>
   </div>

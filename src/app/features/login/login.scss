@@ -6,8 +6,11 @@
   display: grid;
   place-items: center;
   min-height: 100vh;
-  padding: 24px 16px;
-  background: linear-gradient(120deg, var(--heroBgClr1), var(--heroBgClr2));
+  padding: 88px 16px 32px; // top mein topbar ki jagah
+  background-color: #e8f0fb;
+  background-position: center bottom;
+  background-size: cover;
+  background-repeat: no-repeat;
   font-family: var(--fontFamily);
   font-size: var(--bodyFont);
   color: var(--textClr);
@@ -17,15 +20,32 @@
   display: grid;
   gap: 6px;
   width: 100%;
-  max-width: 400px;
-  padding: 28px 26px;
-  background: var(--cardBgClr);
-  border: var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  max-width: 410px;
+  padding: 32px 30px 30px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 16px;
+  box-shadow:
+    0 20px 50px rgba(30, 58, 138, 0.15),
+    0 2px 8px rgba(30, 58, 138, 0.08);
+
+  .lg-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 10px;
+    font-size: 24px;
+    color: var(--primaryClr);
+    background: color-mix(in srgb, var(--primaryClr) 12%, white);
+    border-radius: 14px;
+  }
 
   h1 {
     margin: 0;
+    text-align: center;
     font-family: var(--headingFontFamily);
     font-size: var(--headingFont);
     font-weight: 700;
@@ -37,7 +57,8 @@
   }
 
   p {
-    margin: 0 0 12px;
+    margin: 0 0 14px;
+    text-align: center;
     font-size: var(--detailFont);
     color: var(--menuTextClr);
   }
@@ -51,13 +72,16 @@
 
   input {
     width: 100%;
-    height: 40px;
+    height: 42px;
     padding: 0 12px;
     font: inherit;
     color: var(--textClr);
-    background: var(--bgClr);
-    border: var(--border);
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(15, 23, 42, 0.12);
     border-radius: var(--radiusSm);
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
 
     &:focus {
       outline: none;
@@ -65,9 +89,55 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--primaryClr) 15%, transparent);
     }
   }
+}
 
-  app-buttons {
-    margin-top: 14px;
+// "Password" label aur "Forgot password?" link ek line mein
+.lg-label-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lg-link {
+  display: block;
+  margin: 8px 0 0 auto; 
+  padding: 0;
+  font: 600 var(--smallFont) var(--fontFamily);
+  color: var(--primaryClr);
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.lg-pw {
+  position: relative;
+
+  input {
+    padding-right: 42px;
+  }
+}
+
+.lg-eye {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  font-size: 16px;
+  color: var(--menuTextClr);
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--primaryClr);
   }
 }
 
@@ -80,18 +150,243 @@
   color: #b91c1c;
 }
 
+.lg-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: var(--smallFont);
+  color: #15803d;
+}
+
 .lg-btn {
-  height: 42px;
-  margin-top: 14px;
+  height: 44px;
+  margin-top: 16px;
   font: 600 var(--bodyFont) var(--fontFamily);
   color: var(--whiteClr);
   background: var(--primaryClr);
   border: 0;
   border-radius: var(--radiusSm);
   cursor: pointer;
+  transition:
+    filter 0.15s,
+    transform 0.15s;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
 
   &:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+}
+
+/* =====================================================
+   FORGOT PASSWORD popup
+   ===================================================== */
+.fp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.5);
+  font-family: var(--fontFamily);
+  font-size: var(--bodyFont);
+  color: var(--textClr);
+  animation: fp-fade 0.15s ease-out;
+}
+
+.fp-modal {
+  width: 100%;
+  max-width: 500px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
+  animation: fp-pop 0.18s ease-out;
+}
+
+.fp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+
+  h2 {
+    margin: 0;
+    font-family: var(--headingFontFamily);
+    font-size: var(--headingFont);
+    font-weight: 700;
+    color: var(--primaryClr);
+  }
+}
+
+.fp-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font-size: 14px;
+  color: var(--menuTextClr);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(15, 23, 42, 0.06);
+  }
+}
+
+.fp-body {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+
+  form {
+    display: grid;
+    gap: 14px;
+  }
+}
+
+.fp-text {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--textClr);
+}
+
+// Input ke andar upar chhota label (jaise purani site me)
+.fp-field {
+  position: relative;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  border-radius: 4px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+
+  &:focus-within {
+    border-color: var(--primaryClr);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primaryClr) 15%, transparent);
+  }
+
+  &.fp-bad {
+    border-color: #b91c1c;
+  }
+
+  label {
+    position: absolute;
+    top: 6px;
+    left: 12px;
+    font-size: var(--smallFont);
+    color: var(--menuTextClr);
+    pointer-events: none;
+  }
+
+  input {
+    width: 100%;
+    height: 56px;
+    padding: 22px 12px 6px;
+    font: inherit;
+    color: var(--textClr);
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+
+    &:focus {
+      outline: none;
+    }
+  }
+}
+
+.fp-err {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -6px;
+  font-size: var(--smallFont);
+  color: #b91c1c;
+
+  i {
+    margin-top: 2px;
+  }
+}
+
+.fp-submit {
+  height: 44px;
+  font: 600 var(--bodyFont) var(--fontFamily);
+  color: var(--whiteClr);
+  background: var(--primaryClr);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: filter 0.15s;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.fp-sent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  color: #166534;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+
+  i {
+    margin-top: 2px;
+    font-size: 20px;
+  }
+
+  div {
+    display: grid;
+    gap: 2px;
+    line-height: 1.5;
+  }
+
+  strong {
+    font-weight: 700;
+  }
+
+  span {
+    font-size: var(--detailFont);
+    word-break: break-word;
+  }
+}
+
+@keyframes fp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@media (max-width: 480px) {
+  .lg-card {
+    padding: 26px 20px 24px;
+  }
+
+  .fp-head,
+  .fp-body {
+    padding-left: 16px;
+    padding-right: 16px;
   }
 }

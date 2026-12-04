@@ -26,14 +26,16 @@ import {
   SP_PAGE_TEXT,
   SP_ROUTE_DETAIL,
   SP_TAG_COLORS,
-} from '../../core/mock-data'; // <-- apne mock-data.ts ka sahi path rakhna
-import { Pagination } from '../../shared/pagination/pagination'; // <-- sahi path/class naam rakhna
-import { Api } from '../../core/api'; // <-- api.ts ka sahi path rakhna
+} from '../../core/mock-data';
+import { Pagination } from '../../shared/pagination/pagination';
+import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import { NotiPopupService } from '../../core/notipopup'; // <-- notification service
+import { NotiPopupService } from '../../core/notipopup';
 
-// TODO: apne download-list page ka route yahan daalo
 const SP_ROUTE_DOWNLOAD_LIST = '/download-list';
+
+// GetMemberDownloads ko ek valid (encrypted) proposalId chahiye, khali par server error deta hai
+const DOWNLOADS_PROPOSAL_ID = 'HUpCQNVKrkAmZOJpTlIVuw||';
 
 // Download list me add hone par jo notification dikhta hai
 const SP_ADDED_NOTI_TITLE = 'Success';
@@ -68,20 +70,6 @@ export class SampleProposals implements OnInit {
   @ViewChild('areaSearchEl') areaSearchEl?: ElementRef<HTMLInputElement>;
 
   readonly text = SP_PAGE_TEXT;
-
-  // Cookie se (login ke time save hota hai)
-  private get memberId(): string {
-    return this.auth.getMemberKey();
-  }
-  private get planId(): string {
-    return this.auth.getPlanId();
-  }
-  private get platform(): string {
-    return this.auth.getPlatform();
-  }
-
-  // Ye static hi rahega
-  private readonly proposalId = 'HUpCQNVKrkAmZOJpTlIVuw||';
 
   // ----- State -----
   loading = signal(true);
@@ -121,7 +109,6 @@ export class SampleProposals implements OnInit {
   private reqId = 0; // purani response naye ko overwrite na kare
 
   // ----- Derived data -----
-  // Pills ke "More" menu me wo areas jo pills me nahi hain
   extraAreas = computed(() => {
     const main = this.mainAreas;
     return this.issueNames()
@@ -129,7 +116,6 @@ export class SampleProposals implements OnInit {
       .sort((a, b) => a.localeCompare(b));
   });
 
-  // Dropdown ki poori list = GetIssues API ka data
   allAreas = computed(() => [...this.issueNames()].sort((a, b) => a.localeCompare(b)));
 
   visibleAreas = computed(() => {
@@ -154,11 +140,9 @@ export class SampleProposals implements OnInit {
   );
   singleInExtra = computed(() => this.extraAreas().includes(this.singleSelected()));
 
-  // Area filter server-side hai (payload ke issues me jata hai), isliye yahan seedha list
+  // Area filter server-side hai (payload ke issues me jata hai)
   filtered = computed(() => this.proposals());
-
   paged = computed(() => this.filtered());
-
   currentPage = computed(() => this.page());
 
   ngOnInit(): void {
@@ -169,9 +153,9 @@ export class SampleProposals implements OnInit {
 
   // ----- API calls -----
 
-  // ipify se user ka IP
+  // ipify se user ka IP (2.5 sec me na aaye to chhod do)
   private loadIp(): Promise<void> {
-    return fetch('https://api.ipify.org?format=json')
+    return fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(2500) })
       .then((r) => r.json())
       .then((d) => {
         this.userIp = d?.ip ?? '';
@@ -237,14 +221,14 @@ export class SampleProposals implements OnInit {
 
     forkJoin({
       search: this.api.getSampleProposals(this.searchPayload()),
+      // Downloads fail ho to bhi proposals dikhenge
       downloads: this.api
         .getMemberDownloads({
-          memberId: this.memberId,
-          platform: this.platform,
-          planId: this.planId,
-          proposalId: this.proposalId,
+          memberId: this.auth.getMemberKey(),
+          platform: this.auth.getPlatform(),
+          planId: this.auth.getPlanKey(),
+          proposalId: DOWNLOADS_PROPOSAL_ID,
         })
-        // downloads fail ho to bhi proposals dikhne chahiye
         .pipe(catchError(() => of(null as MemberDownloadsResponse | null))),
     }).subscribe({
       next: ({ search, downloads }) => {
@@ -262,7 +246,7 @@ export class SampleProposals implements OnInit {
     });
   }
 
-  // Search / pagination / area change par sirf ProposalSearch dubara (downloads list already memory me hai)
+  // Search / pagination / area change par sirf ProposalSearch dubara
   private loadProposals(): void {
     const id = ++this.reqId;
     this.loading.set(true);
@@ -289,15 +273,16 @@ export class SampleProposals implements OnInit {
       .filter((i): i is IssueItem => !!i && i.id !== undefined && i.id !== null);
   }
 
+  // ProposalSearch payload: memberId + platform logged-in user (cookie) se
   private searchPayload() {
     return {
       pageIndex: this.page(),
       pageSize: this.pageSize(),
       userIp: this.userIp,
-      memberId: this.memberId,
-      platform: this.platform,
-      viewType: 'LOCAL',
-      issues: this.selectedIssues(), // <-- [{ id, name }]
+      memberId: this.auth.getMemberKey(),
+      platform: this.auth.getPlatform(),
+      viewType: 'GLOBAL',
+      issues: this.selectedIssues(), // [{ id, name }]
       searchText: this.query().trim(),
     };
   }
@@ -377,7 +362,6 @@ export class SampleProposals implements OnInit {
   }
 
   // ----- Area (Area of Interest) filter -----
-  // Checkbox baar-baar click ho to har click par API na chale, isliye halka debounce
   private applyAreaFilter(): void {
     this.page.set(1);
     clearTimeout(this.areaTimer);

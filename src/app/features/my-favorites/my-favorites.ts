@@ -1,69 +1,143 @@
-import { DatePipe, NgClass } from '@angular/common';
-import { Component, HostListener } from '@angular/core';
+import { NgClass } from '@angular/common';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
-import { FavCollection, FavItem, FavKind } from '../../../datatype';
-import { FAV_COLLECTIONS, MOCK_FAVORITES } from '../../core/mock-data';
+import { FavApiItem, FavCollection, FavItem, FavKind } from '../../../datatype';
+import { Api } from '../../core/api';
+import { Auth } from '../../core/auth';
+import { FAV_COLLECTIONS } from '../../core/mock-data';
+import { NotiPopupService, NotiType } from '../../core/notipopup';
 
 type DrawerKind = FavKind | 'all';
-type DrawerSort = 'recent' | 'title' | 'deadline';
+type DrawerSort = 'recent' | 'title';
+
+// API ke recordType -> collection kind
+const KIND_BY_TYPE: Record<string, FavKind> = {
+  'funding opportunity': 'funding',
+  'sample proposal': 'proposal',
+  ebook: 'ebook',
+  article: 'article',
+  'training video': 'video',
+  course: 'course',
+};
+
+// Image na ho to thumbnail ka colour
+const TONE_BY_KIND: Record<FavKind, string> = {
+  funding: 'blue',
+  proposal: 'green',
+  ebook: 'purple',
+  article: 'orange',
+  video: 'red',
+  course: 'teal',
+  donor: 'navy',
+};
 
 @Component({
   selector: 'app-my-favorites',
-  imports: [FormsModule, NgClass, DatePipe],
+  imports: [FormsModule, NgClass],
   templateUrl: './my-favorites.html',
   styleUrl: './my-favorites.scss',
 })
-export class MyFavorites {
+export class MyFavorites implements OnInit {
+  private router = inject(Router);
+  private api = inject(Api);
+  private auth = inject(Auth);
+  private noti = inject(NotiPopupService);
+
   collections = FAV_COLLECTIONS;
 
-  // Baad me Api se aayega: this.api.getFavorites()
-  items: FavItem[] = MOCK_FAVORITES.map((x) => ({ ...x }));
+  items = signal<FavItem[]>([]);
+  loading = signal(true);
+  errorMsg = signal('');
+  busyId = signal<string | number | null>(null); // jis item par API chal rahi hai
 
   sortOptions: { key: DrawerSort; label: string }[] = [
-    { key: 'recent', label: 'Recently added' },
+    { key: 'recent', label: 'Default order' },
     { key: 'title', label: 'Title: A to Z' },
-    { key: 'deadline', label: 'Deadline: soonest' },
   ];
 
-  keyword = ''; // upar ka "Search all your favorites"
-  openKind: DrawerKind | null = null; // drawer band hai to null
-  drawerKeyword = '';
-  drawerSort: DrawerSort = 'recent';
+  keyword = signal(''); // upar ka "Search all your favorites"
+  openKind = signal<DrawerKind | null>(null); // drawer band hai to null
+  drawerKeyword = signal('');
+  drawerSort = signal<DrawerSort>('recent');
 
-  constructor(private router: Router) {}
+  ngOnInit(): void {
+    this.load();
+  }
+
+  /* ---------- notification ---------- */
+  // NOTE: NotiPopupService ka method naam alag ho to sirf yahi badalna
+  private toast(type: NotiType, title: string, message: string): void {
+    try {
+      this.noti.show(type, title, message);
+    } catch (e) {
+      console.error('Notification method galat hai, notipopup service check karo', e);
+    }
+  }
+
+  /* ---------- API ---------- */
+  // silent = true: action ke baad list chupchap refresh (loading screen nahi dikhegi)
+  load(silent = false): void {
+    const memberKey = this.auth.getMemberKey();
+
+    if (!memberKey) {
+      this.loading.set(false);
+      this.errorMsg.set('Please log in again to see your favorites.');
+      return;
+    }
+
+    if (!silent) this.loading.set(true);
+    this.errorMsg.set('');
+
+    this.api.getFavorites(memberKey).subscribe({
+      next: (res) => {
+        if (res?.status === 1) {
+          const list = (res.favorites ?? [])
+            .map((f) => this.toItem(f))
+            .filter((x): x is FavItem => x !== null);
+          this.items.set(list);
+        } else {
+          this.items.set([]);
+          this.errorMsg.set(res?.message || 'Could not load your favorites.');
+        }
+        this.loading.set(false);
+      },
+      error: () => {
+        this.errorMsg.set('Could not load your favorites. Please try again.');
+        this.loading.set(false);
+      },
+    });
+  }
+
+  private toItem(f: FavApiItem): FavItem | null {
+    const kind = KIND_BY_TYPE[(f.recordType || '').trim().toLowerCase()];
+    if (!kind) return null;
+
+    return {
+      id: f.id,
+      kind,
+      title: (f.title || '').trim(),
+      meta: '',
+      tone: TONE_BY_KIND[kind],
+      icon: this.collections.find((c) => c.kind === kind)?.icon ?? 'bi-heart',
+      addedOn: '',
+      image: f.image,
+      url: f.url,
+      recordId: f.recordId,
+      refType: f.urlRecordType,
+    };
+  }
 
   /* ---------- helpers ---------- */
-  daysLeft(deadline: string): number {
-    const today = new Date().toISOString().slice(0, 10);
-    const ms =
-      new Date(deadline + 'T00:00:00Z').getTime() - new Date(today + 'T00:00:00Z').getTime();
-    return Math.round(ms / 86_400_000);
-  }
-
-  daysText(deadline: string): string {
-    const d = this.daysLeft(deadline);
-    if (d === 0) return 'Today';
-    return `${d} day${d > 1 ? 's' : ''}`;
-  }
-
-  chipClass(deadline: string): string {
-    const d = this.daysLeft(deadline);
-    if (d <= 7) return 'hot';
-    if (d <= 14) return 'warn';
-    return 'ok';
-  }
-
   count(kind: FavKind): number {
-    return this.items.filter((x) => x.kind === kind).length;
+    return this.items().filter((x) => x.kind === kind).length;
   }
 
-  // Card ke andar ke bullet titles (sabse naye pehle)
+  // Card ke andar ke bullet titles
   preview(c: FavCollection): FavItem[] {
-    return this.items
+    return this.items()
       .filter((x) => x.kind === c.kind)
-      .sort((a, b) => b.addedOn.localeCompare(a.addedOn))
       .slice(0, c.preview);
   }
 
@@ -71,63 +145,63 @@ export class MyFavorites {
     return this.collections.find((c) => c.kind === it.kind)?.single ?? '';
   }
 
-  /* ---------- Closing soon card ---------- */
-  get closing(): FavItem[] {
-    return this.items
-      .filter((x) => x.kind === 'funding' && x.deadline && this.daysLeft(x.deadline) >= 0)
-      .sort((a, b) => a.deadline!.localeCompare(b.deadline!))
-      .slice(0, 4);
+  // "opportunity/op/<slug>" -> "<slug>"
+  private slugOf(it: FavItem): string {
+    return (it.url ?? '').split('/').filter(Boolean).pop() ?? '';
   }
+
+  /* ---------- Recently saved card ---------- */
+  recent = computed(() => this.items().filter((x) => x.kind === 'funding').slice(0, 4));
 
   /* ---------- drawer ---------- */
-  get drawerTitle(): string {
-    if (this.openKind === 'all') return 'Search results';
-    return this.collections.find((c) => c.kind === this.openKind)?.label ?? '';
-  }
+  drawerTitle = computed(() => {
+    const k = this.openKind();
+    if (k === 'all') return 'Search results';
+    return this.collections.find((c) => c.kind === k)?.label ?? '';
+  });
 
-  get drawerIcon(): string {
-    if (this.openKind === 'all') return 'bi-search';
-    return this.collections.find((c) => c.kind === this.openKind)?.icon ?? 'bi-heart';
-  }
+  drawerIcon = computed(() => {
+    const k = this.openKind();
+    if (k === 'all') return 'bi-search';
+    return this.collections.find((c) => c.kind === k)?.icon ?? 'bi-heart';
+  });
 
-  get drawerTotal(): number {
-    return this.openKind === 'all' ? this.items.length : this.count(this.openKind as FavKind);
-  }
+  drawerTotal = computed(() => {
+    const k = this.openKind();
+    return k === 'all' ? this.items().length : this.count(k as FavKind);
+  });
 
-  get drawerItems(): FavItem[] {
-    const kw = this.drawerKeyword.trim().toLowerCase();
+  drawerItems = computed(() => {
+    const kw = this.drawerKeyword().trim().toLowerCase();
+    const kind = this.openKind();
 
-    const list = this.items.filter((x) => {
-      if (this.openKind !== 'all' && x.kind !== this.openKind) return false;
-      if (kw && !`${x.title} ${x.meta}`.toLowerCase().includes(kw)) return false;
+    const list = this.items().filter((x) => {
+      if (kind !== 'all' && x.kind !== kind) return false;
+      if (kw && !x.title.toLowerCase().includes(kw)) return false;
       return true;
     });
 
-    return list.sort((a, b) => {
-      if (this.drawerSort === 'title') return a.title.localeCompare(b.title);
-      if (this.drawerSort === 'deadline') {
-        return (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31');
-      }
-      return b.addedOn.localeCompare(a.addedOn);
-    });
-  }
+    if (this.drawerSort() === 'title') return list.sort((a, b) => a.title.localeCompare(b.title));
+    return list; // API ka order
+  });
 
   open(kind: FavKind): void {
-    this.openKind = kind;
-    this.drawerKeyword = '';
-    this.drawerSort = 'recent';
+    this.openKind.set(kind);
+    this.drawerKeyword.set('');
+    this.drawerSort.set('recent');
   }
 
   // Upar ke search me Enter dabane par saare favorites me dhundhta hai
   openSearch(): void {
-    if (!this.keyword.trim()) return;
-    this.openKind = 'all';
-    this.drawerKeyword = this.keyword.trim();
-    this.drawerSort = 'recent';
+    const kw = this.keyword().trim();
+    if (!kw) return;
+    this.openKind.set('all');
+    this.drawerKeyword.set(kw);
+    this.drawerSort.set('recent');
   }
 
   close(): void {
-    this.openKind = null;
+    this.openKind.set(null);
   }
 
   @HostListener('document:keydown.escape')
@@ -136,17 +210,70 @@ export class MyFavorites {
   }
 
   /* ---------- actions ---------- */
+  // Favorite hatao: bookmark/Remove (id = bookmark id)
   unfavorite(it: FavItem): void {
-    this.items = this.items.filter((x) => x.id !== it.id); // Baad me Api: remove favorite
+    if (this.busyId()) return;
+    this.busyId.set(it.id);
+
+    this.api.removeResourceBookmark({ id: String(it.id) }).subscribe({
+      next: (res) => {
+        this.busyId.set(null);
+        if (res?.status === 1) {
+          this.items.update((list) => list.filter((x) => x.id !== it.id));
+          this.toast('success', 'Removed', 'Removed from your favorites.');
+        } else {
+          this.toast('error', 'Something went wrong', res?.message || 'Please try again.');
+        }
+      },
+      error: () => {
+        this.busyId.set(null);
+        this.toast('error', 'Something went wrong', 'Please try again.');
+      },
+    });
   }
 
+  // Archive me daalo: Member/AddOrUpdateArchive
   archive(it: FavItem): void {
-    this.items = this.items.filter((x) => x.id !== it.id); // Baad me Api: archive item
+    if (this.busyId()) return;
+
+    const memberKey = this.auth.getMemberKey();
+    if (!memberKey || !it.recordId) {
+      this.toast('error', 'Session expired', 'Please log in again.');
+      return;
+    }
+
+    this.busyId.set(it.id);
+
+    this.api
+      .addOrUpdateArchive({
+        memberIndex: memberKey,
+        recordIndex: '', // naya archive, isliye khaali
+        refIndex: it.recordId,
+        refType: it.refType || 'OP',
+        recIPAddress: '',
+      })
+      .subscribe({
+        next: (res) => {
+          this.busyId.set(null);
+          if (res?.status === 1) {
+            this.load(true); // list dobara lao
+            this.toast('success', 'Archived', 'The grant was moved to My Archives.');
+          } else {
+            this.toast('error', 'Something went wrong', res?.message || 'Please try again.');
+          }
+        },
+        error: () => {
+          this.busyId.set(null);
+          this.toast('error', 'Something went wrong', 'Please try again.');
+        },
+      });
   }
 
   openItem(it: FavItem): void {
     // Abhi sirf grants ka details page hai
-    if (it.kind === 'funding') this.router.navigate(['/grant', it.id]);
+    if (it.kind !== 'funding') return;
+    const slug = this.slugOf(it);
+    if (slug) this.router.navigate(['/grant', slug]);
   }
 
   browse(): void {

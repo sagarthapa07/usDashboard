@@ -1,4 +1,4 @@
-<div class="lt-page" [class.filters-open]="filtersOpen" [class.detail-open]="detailOpen">
+<div class="lt-page" [class.filters-open]="filtersOpen">
   <!-- ============ HERO + FILTERS ============ -->
   <section class="lt-hero">
     <span class="lt-eyebrow">FUNDING OPPORTUNITIES FOR A STRONGER TOMORROW</span>
@@ -100,18 +100,16 @@
       ></app-pagination>
     </section>
 
-    <!-- RIGHT: Details panel -->
+    <!-- RIGHT: Details panel (sirf desktop par dikhta hai) -->
     @if (selected; as g) {
       <aside class="lt-detail" id="lt-detail">
-        <button type="button" class="d-back" (click)="closeDetail()">
-          <i class="bi bi-arrow-left"></i> Back to results
-        </button>
-
         <!-- Top row -->
         <div class="d-head">
           <span class="d-type">{{ detail?.type ?? g.type ?? 'Grant' }}</span>
           @if (isOngoing()) {
             <b class="d-status">● ONGOING</b>
+          } @else if (isClosed(g)) {
+            <b class="d-status closed">● CLOSED</b>
           } @else if (isClosingSoon(g)) {
             <b class="d-status soon">● CLOSING SOON</b>
           } @else {

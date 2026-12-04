@@ -1,0 +1,256 @@
+:host {
+  --tbH: 64px;
+  display: block;
+  font-family: var(--fontFamily);
+  font-size: var(--detailFont);
+  color: var(--textClr);
+  background: var(--bgClr);
+}
+
+.pc {
+  padding: calc(var(--tbH) + 40px) 0 clamp(48px, 7vw, 80px);
+  background: linear-gradient(180deg, var(--heroBgClr1) 0, var(--bgClr) 320px);
+}
+
+.pc-wrap {
+  width: 100%;
+  padding: 0 clamp(16px, 3.5vw, 48px);
+}
+
+.pc-crumb {
+  font-size: 13px;
+  color: var(--mutedClr);
+
+  a:hover {
+    text-decoration: underline;
+  }
+}
+
+.pc-center {
+  max-width: 720px;
+  margin: 24px auto 0;
+  text-align: center;
+
+  h1 {
+    margin: 10px 0 14px;
+    font-family: var(--fontFamily);
+    font-size: clamp(30px, 3.6vw, 44px);
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+  }
+
+  p {
+    margin: 0;
+    line-height: 1.65;
+    color: var(--mutedClr);
+  }
+}
+
+.pc-eyebrow {
+  font-size: var(--smallFont);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--primaryClr);
+}
+
+/* ---------- Plans ---------- */
+.pc-plans {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  gap: 24px;
+  max-width: 1000px;
+  margin: 40px auto;
+}
+
+.pc-plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 32px;
+  background: var(--cardBgClr);
+  border: var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+
+  h3 {
+    margin: 0;
+    font-family: var(--fontFamily);
+    font-size: 19px;
+    color: var(--textClr);
+  }
+
+  > p {
+    margin: 6px 0 0;
+    color: var(--mutedClr);
+  }
+
+  ul {
+    display: grid;
+    gap: 9px;
+    margin: 10px 0 24px;
+    padding: 22px 0;
+    list-style: none;
+    border-top: var(--border);
+  }
+
+  li {
+    font-size: var(--bodyFont);
+
+    &::before {
+      content: '✓';
+      margin-right: 10px;
+      font-weight: 700;
+      color: var(--successClr);
+    }
+  }
+
+  &--popular {
+    border: 2px solid var(--primaryClr);
+    box-shadow: 0 12px 40px rgba(42, 91, 157, 0.12);
+  }
+}
+
+.pc-ribbon {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  padding: 4px 12px;
+  font-size: var(--smallFont);
+  font-weight: 700;
+  color: var(--primaryClr);
+  background: var(--primaryLightClr);
+  border-radius: 20px;
+}
+
+.pc-price {
+  margin: 12px 0 0;
+  font-size: 46px;
+  font-weight: 750;
+  letter-spacing: -2px;
+  color: var(--textClr);
+
+  small {
+    font-size: var(--detailFont);
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--mutedClr);
+  }
+}
+
+.pc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 22px;
+  font-size: var(--bodyFont);
+  font-weight: 600;
+  color: var(--whiteClr);
+  background: var(--primaryClr);
+  border: 1px solid var(--primaryClr);
+  border-radius: var(--radiusSm);
+  transition: 0.2s;
+
+  &:hover {
+    color: var(--whiteClr);
+    background: var(--primaryHoverClr);
+  }
+
+  &--outline {
+    color: var(--primaryClr);
+    background: var(--whiteClr);
+    border-color: var(--borderClr);
+
+    &:hover {
+      color: var(--primaryClr);
+      background: var(--primaryLightClr);
+    }
+  }
+}
+
+/* ---------- Compare table ---------- */
+.pc-compare {
+  max-width: 1000px;
+  margin: 0 auto;
+
+  h2 {
+    margin: 0 0 20px;
+    font-family: var(--fontFamily);
+    font-size: 28px;
+    letter-spacing: -0.03em;
+    text-align: center;
+  }
+}
+
+.pc-table-wrap {
+  overflow-x: auto; // chhoti screen par table side me scroll hogi
+  background: var(--cardBgClr);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+table {
+  width: 100%;
+  min-width: 440px;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 14px 20px;
+    text-align: left;
+    border-bottom: var(--border);
+  }
+
+  th {
+    background: var(--primaryLightClr);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}
+
+.pc-yes {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--successClr);
+}
+
+.pc-no {
+  color: var(--mutedClr);
+}
+
+.pc-txt {
+  font-size: var(--bodyFont);
+  color: var(--mutedClr);
+}
+
+.pc-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--mutedClr);
+}
+
+/* =====================================================
+   RESPONSIVE
+   ===================================================== */
+@media (max-width: 760px) {
+  .pc-plans {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .pc-plan {
+    padding: 24px;
+  }
+
+  table th,
+  table td {
+    padding: 10px;
+    font-size: 13px;
+  }
+}

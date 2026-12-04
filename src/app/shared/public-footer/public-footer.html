@@ -1,0 +1,61 @@
+<footer class="pf">
+  <div class="pf-wrap">
+    <div class="pf-grid">
+      <div>
+        <h3>{{ info.brand }}</h3>
+        <p>{{ info.about }}</p>
+        <p>{{ info.copyright }}</p>
+      </div>
+
+      <div>
+        <h3>{{ info.quickTitle }}</h3>
+        @for (l of info.quickLinks; track l.label) {
+          <a [routerLink]="l.path">{{ l.label }}</a>
+        }
+      </div>
+
+      <div>
+        <h3>{{ info.contactTitle }}</h3>
+        <p>
+          @for (line of info.addressLines; track line) {
+            {{ line }}<br />
+          }
+        </p>
+        <button class="pf-link" type="button" (click)="openSupport()">
+          {{ info.supportLabel }}
+        </button>
+      </div>
+    </div>
+
+    <div class="pf-bottom">{{ info.bottom }}</div>
+  </div>
+</footer>
+
+<button class="pf-help" type="button" (click)="openSupport()">
+  <i class="bi bi-info-circle"></i> {{ info.helpLabel }}
+</button>
+
+@if (supportOpen) {
+  <div class="pf-overlay" (click)="closeSupport()">
+    <div
+      class="pf-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pf-title"
+      (click)="$event.stopPropagation()"
+    >
+      <button class="pf-close" type="button" aria-label="Close" (click)="closeSupport()">
+        <i class="bi bi-x-lg"></i>
+      </button>
+      <h2 id="pf-title">{{ info.supportTitle }}</h2>
+      <p>{{ info.supportText }}</p>
+      <a class="pf-contact" [href]="'mailto:' + info.supportEmail">
+        <i class="bi bi-envelope"></i> {{ info.supportEmail }}
+      </a>
+      <a class="pf-contact" [href]="'tel:' + info.supportPhone">
+        <i class="bi bi-telephone"></i> {{ info.supportPhone }}
+      </a>
+      <button class="pf-btn" type="button" (click)="closeSupport()">{{ info.closeBtn }}</button>
+    </div>
+  </div>
+}

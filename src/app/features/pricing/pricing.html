@@ -1,0 +1,94 @@
+<app-auth-topbar />
+
+<main class="pc">
+  <div class="pc-wrap">
+    <!-- Breadcrumb -->
+    <nav class="pc-crumb" aria-label="Breadcrumb">
+      <a routerLink="/">{{ head.crumbHome }}</a> / {{ head.crumbCurrent }}
+    </nav>
+
+    <!-- Heading -->
+    <div class="pc-center">
+      <div class="pc-eyebrow">{{ head.eyebrow }}</div>
+      <h1>{{ head.title }}</h1>
+      <p>{{ head.text }}</p>
+    </div>
+
+    <!-- Plans -->
+    <div class="pc-plans">
+      @for (p of plans; track p.key) {
+        <article class="pc-plan" [class.pc-plan--popular]="p.popular">
+          @if (p.ribbon) {
+            <span class="pc-ribbon">{{ p.ribbon }}</span>
+          }
+
+          <h3>{{ p.name }}</h3>
+          <p>{{ p.tagline }}</p>
+
+          <div class="pc-price">
+            {{ p.price }} <small>{{ p.per }}</small>
+          </div>
+
+          <ul>
+            @for (f of p.features; track f) {
+              <li>{{ f }}</li>
+            }
+          </ul>
+
+          <a class="pc-btn" [class.pc-btn--outline]="!p.popular" [routerLink]="p.link">
+            {{ p.btn }}
+            @if (p.popular) {
+              <i class="bi bi-arrow-right"></i>
+            }
+          </a>
+        </article>
+      }
+    </div>
+
+    <!-- Compare table -->
+    <section class="pc-compare">
+      <h2>{{ compare.title }}</h2>
+
+      <div class="pc-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ compare.colFeature }}</th>
+              <th>{{ compare.colFree }}</th>
+              <th>{{ compare.colMember }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows; track r.feature) {
+              <tr>
+                <td>{{ r.feature }}</td>
+                <td>
+                  @if (r.free === true) {
+                    <i class="bi bi-check-lg pc-yes"></i>
+                  } @else if (r.free === false) {
+                    <span class="pc-no">—</span>
+                  } @else {
+                    <span class="pc-txt">{{ r.free }}</span>
+                  }
+                </td>
+                <td>
+                  @if (r.member === true) {
+                    <i class="bi bi-check-lg pc-yes"></i>
+                  } @else if (r.member === false) {
+                    <span class="pc-no">—</span>
+                  } @else {
+                    <span class="pc-txt">{{ r.member }}</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <p class="pc-note">{{ note }}</p>
+    </section>
+  </div>
+</main>
+
+<app-public-footer />

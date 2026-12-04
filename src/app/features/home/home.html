@@ -1,0 +1,221 @@
+<app-auth-topbar />
+
+<main class="hm">
+  <!-- ================= HERO ================= -->
+  <section class="hm-hero">
+    <div class="hm-wrap hm-hero-grid">
+      <div class="hm-hero-text">
+        <div class="hm-eyebrow">{{ hero.eyebrow }}</div>
+        <h1>
+          {{ hero.titleStart }} <span>{{ hero.titleAccent }}</span>
+        </h1>
+        <p class="hm-lead">{{ hero.text }}</p>
+
+        <div class="hm-actions">
+          <a class="hm-btn" [routerLink]="hero.primaryLink">
+            {{ hero.primaryBtn }} <i class="bi bi-arrow-right"></i>
+          </a>
+          <a class="hm-btn hm-btn--outline" [routerLink]="hero.secondaryLink">
+            {{ hero.secondaryBtn }}
+          </a>
+        </div>
+
+        <p class="hm-micro">{{ hero.audience }}</p>
+      </div>
+
+      <div class="hm-hero-art">
+        <div class="hm-glow"></div>
+
+        <div class="hm-panel">
+          <div class="hm-mini-head">
+            <b><i class="bi bi-stars"></i> {{ panel.head }}</b>
+            <span><i class="bi bi-three-dots"></i></span>
+          </div>
+
+          <h3>{{ panel.heading }}</h3>
+
+          <div class="hm-search-demo">
+            {{ panel.search }}
+            <i class="bi bi-search"></i>
+          </div>
+
+          <div class="hm-tiles">
+            @for (t of panel.tiles; track t.label) {
+              <div>
+                <i class="bi" [class]="t.icon"></i>
+                {{ t.label }}
+              </div>
+            }
+          </div>
+
+          <div class="hm-mini-line">
+            <span class="hm-mini-icon"><i class="bi bi-check2"></i></span>
+            <span>{{ panel.line }}<i class="hm-bar"></i></span>
+          </div>
+        </div>
+
+        <div class="hm-float hm-float--top"><i class="bi bi-stars"></i> {{ panel.floatTop }}</div>
+        <div class="hm-float hm-float--bottom">
+          <i class="bi bi-check2-circle"></i> {{ panel.floatBottom }}
+        </div>
+        <small class="hm-caption">{{ panel.caption }}</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= JOURNEY STRIP ================= -->
+  <div class="hm-wrap">
+    <div class="hm-journey">
+      @for (j of journey; track j.no) {
+        <div>
+          <span class="hm-j-no">{{ j.no }}</span>
+          <b>{{ j.title }}</b>
+          <span class="hm-j-sub">{{ j.sub }}</span>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- ================= FEATURES ================= -->
+  <section class="hm-sec">
+    <div class="hm-wrap">
+      <div class="hm-center">
+        <div class="hm-eyebrow">{{ featuresHead.eyebrow }}</div>
+        <h2>{{ featuresHead.title }}</h2>
+        <p>{{ featuresHead.text }}</p>
+      </div>
+
+      <div class="hm-showgrid">
+        @for (f of features; track f.key) {
+          <app-feature-card [feature]="f" />
+        }
+      </div>
+
+      <div class="hm-actions hm-actions--center">
+        <a class="hm-btn hm-btn--outline" [routerLink]="featuresBtn.link">
+          {{ featuresBtn.label }} <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= WHY ================= -->
+  <section class="hm-sec hm-sec--white">
+    <div class="hm-wrap hm-split">
+      <div>
+        <div class="hm-eyebrow">{{ why.eyebrow }}</div>
+        <h2>{{ why.title }}</h2>
+        @for (p of why.paragraphs; track p) {
+          <p>{{ p }}</p>
+        }
+        <a class="hm-btn" [routerLink]="why.link">
+          {{ why.btn }} <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+
+      <div class="hm-stack">
+        @for (p of why.points; track p.title) {
+          <article>
+            <b>{{ p.title }}</b>
+            <p>{{ p.text }}</p>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= WHO IT IS FOR ================= -->
+  <section class="hm-sec">
+    <div class="hm-wrap">
+      <div class="hm-center">
+        <div class="hm-eyebrow">{{ audienceHead.eyebrow }}</div>
+        <h2>{{ audienceHead.title }}</h2>
+        <p>{{ audienceHead.text }}</p>
+      </div>
+
+      <div class="hm-showgrid">
+        @for (a of audience; track a.label) {
+          <article class="hm-card">
+            <div class="hm-eyebrow">{{ a.label }}</div>
+            <h3>{{ a.title }}</h3>
+            <p>{{ a.text }}</p>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= HOW IT WORKS ================= -->
+  <section class="hm-sec hm-sec--white">
+    <div class="hm-wrap">
+      <div class="hm-center">
+        <div class="hm-eyebrow">{{ stepsHead.eyebrow }}</div>
+        <h2>{{ stepsHead.title }}</h2>
+      </div>
+
+      <div class="hm-steps">
+        @for (s of steps; track s.no) {
+          <article>
+            <span class="hm-step-no">{{ s.no }}</span>
+            <h3>{{ s.title }}</h3>
+            <p>{{ s.text }}</p>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MEMBERSHIP ================= -->
+  <section class="hm-sec">
+    <div class="hm-wrap hm-split">
+      <div>
+        <div class="hm-eyebrow">{{ membership.eyebrow }}</div>
+        <h2>{{ membership.title }}</h2>
+        <p>{{ membership.text }}</p>
+        <a class="hm-btn" [routerLink]="membership.link">
+          {{ membership.btn }} <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+
+      <div class="hm-card hm-plan">
+        <h3>{{ membership.planName }}</h3>
+        <div class="hm-price">
+          {{ membership.price }} <small>{{ membership.per }}</small>
+        </div>
+        <p>{{ membership.planText }}</p>
+        <a class="hm-btn hm-btn--outline" [routerLink]="membership.link">
+          {{ membership.planBtn }}
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FAQ ================= -->
+  <section class="hm-sec hm-sec--white">
+    <div class="hm-wrap hm-faq">
+      <div class="hm-center">
+        <h2>{{ faqTitle }}</h2>
+      </div>
+
+      @for (f of faq; track f.q) {
+        <details>
+          <summary>{{ f.q }}</summary>
+          <p>{{ f.a }}</p>
+        </details>
+      }
+    </div>
+  </section>
+
+  <!-- ================= CTA ================= -->
+  <div class="hm-wrap">
+    <section class="hm-cta">
+      <div>
+        <h2>{{ cta.title }}</h2>
+        <p>{{ cta.text }}</p>
+      </div>
+      <a class="hm-btn" [routerLink]="cta.link">{{ cta.btn }} <i class="bi bi-arrow-right"></i></a>
+    </section>
+  </div>
+</main>
+
+<app-public-footer />

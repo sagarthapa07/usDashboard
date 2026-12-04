@@ -4,6 +4,13 @@
     <p class="inv-sub">{{ text.subtitle }}</p>
   </header>
 
+  @if (errorMsg() && !loading()) {
+    <p class="inv-error">
+      <i class="bi bi-exclamation-circle"></i> {{ errorMsg() }}
+      <button type="button" class="inv-retry" (click)="load()">Retry</button>
+    </p>
+  }
+
   <div class="inv-card">
     <div class="inv-wrap">
       <table class="inv-tbl">
@@ -16,26 +23,39 @@
         </thead>
 
         <tbody>
-          @for (item of sortedInvoices(); track item.id) {
+          @if (loading()) {
             <tr>
-              <td class="inv-id" [attr.data-label]="columns[0]">{{ item.id }}</td>
-              <td [attr.data-label]="columns[1]">{{ item.date | date: 'MMMM d, y' }}</td>
-              <td [attr.data-label]="columns[2]">{{ item.plan }}</td>
-              <td [attr.data-label]="columns[3]">{{ item.net }}</td>
-              <td [attr.data-label]="columns[4]">Paid via {{ item.via }}</td>
-              <td [attr.data-label]="columns[5]">
-                {{ item.dur }} · until {{ item.end | date: 'MMMM d, y' }}
-              </td>
-              <td [attr.data-label]="columns[6]">
-                <span class="inv-st" [class]="'inv-st ' + statusClass(item.status)">
-                  {{ item.status }}
-                </span>
-              </td>
+              <td class="inv-empty" [attr.colspan]="columns.length">Loading your invoices...</td>
             </tr>
-          } @empty {
-            <tr>
-              <td class="inv-empty" [attr.colspan]="columns.length">{{ text.emptyText }}</td>
-            </tr>
+          } @else {
+            @for (item of sortedInvoices(); track item.id) {
+              <tr>
+                <td class="inv-id" [attr.data-label]="columns[0]">
+                  <a class="inv-link" [routerLink]="['/invoice', item.recordId]">{{ item.id }}</a>
+                </td>
+                <td [attr.data-label]="columns[1]">{{ item.date | date: 'MMMM d, y' }}</td>
+                <td [attr.data-label]="columns[2]">{{ item.plan }}</td>
+                <td [attr.data-label]="columns[3]">{{ item.net }}</td>
+                <td [attr.data-label]="columns[4]">Paid via {{ item.via }}</td>
+                <td [attr.data-label]="columns[5]">
+                  {{ item.dur }} · until {{ item.end | date: 'MMMM d, y' }}
+                </td>
+                <td [attr.data-label]="columns[6]">
+                  <span class="inv-st-wrap">
+                    <span class="inv-st" [class]="'inv-st ' + statusClass(item.status)">
+                      {{ item.status }}
+                    </span>
+                    <a class="inv-view" [routerLink]="['/invoice', item.recordId]">
+                      <i class="bi bi-eye"></i> View
+                    </a>
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td class="inv-empty" [attr.colspan]="columns.length">{{ text.emptyText }}</td>
+              </tr>
+            }
           }
         </tbody>
       </table>

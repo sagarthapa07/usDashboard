@@ -1,0 +1,302 @@
+<div class="lt-page" [class.filters-open]="filtersOpen" [class.detail-open]="detailOpen">
+  <!-- ============ HERO + FILTERS ============ -->
+  <section class="lt-hero">
+    <span class="lt-eyebrow">FUNDING OPPORTUNITIES FOR A STRONGER TOMORROW</span>
+    <h1>Grants by <span>States / Counties</span></h1>
+    <p>Pick a state, narrow down by county and open any grant to see its details.</p>
+
+    <button type="button" class="lt-filter-toggle" (click)="toggleFilters()">
+      <i class="bi bi-funnel"></i>
+      Filters
+      @if (activeFilterCount) {
+        <span class="cnt">{{ activeFilterCount }}</span>
+      }
+      <i class="bi bi-chevron-down chev"></i>
+    </button>
+
+    <div class="lt-filter st-filter">
+      <!-- State -->
+      <div class="lt-field">
+        <app-filter-dropdown
+          type="state"
+          [multiple]="true"
+          [selected]="draft.state"
+          (selectedChange)="onStateChange($event)"
+        />
+      </div>
+
+      <!-- County (state ke hisaab se API se aata hai, search ke saath) -->
+      <div
+        class="lt-field st-county"
+        [class.open]="countyOpen"
+        [class.disabled]="!draft.state.length"
+      >
+        <label class="st-label">County</label>
+        <button
+          type="button"
+          class="st-county-btn"
+          [disabled]="!draft.state.length"
+          [attr.aria-expanded]="countyOpen"
+          (click)="toggleCounty()"
+        >
+          <i class="bi bi-pin-map"></i>
+          <span class="lbl">{{ countyLabel }}</span>
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+
+        @if (countyOpen) {
+          <div class="st-county-menu">
+            <div class="st-county-search">
+              <i class="bi bi-search"></i>
+              <input
+                type="text"
+                placeholder="Search county..."
+                [(ngModel)]="countySearch"
+                name="countySearch"
+                autocomplete="off"
+              />
+            </div>
+
+            @if (draft.county.length) {
+              <button type="button" class="st-county-clear" (click)="clearCounties()">
+                Clear selected ({{ draft.county.length }})
+              </button>
+            }
+
+            <div class="st-county-list">
+              @if (countyLoading) {
+                <div class="st-county-msg">
+                  <i class="bi bi-hourglass-split"></i> Loading counties...
+                </div>
+              } @else if (countyError) {
+                <div class="st-county-msg">{{ countyError }}</div>
+              } @else {
+                @for (c of filteredCounties; track c.id) {
+                  <label class="st-county-item">
+                    <input
+                      type="checkbox"
+                      [checked]="isCountySelected(c)"
+                      (change)="toggleCountyItem(c)"
+                    />
+                    <span>{{ c.name }}</span>
+                  </label>
+                } @empty {
+                  <div class="st-county-msg">No county found</div>
+                }
+              }
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="lt-actions">
+        <div class="lt-btns">
+          <app-buttons (click)="onSearch()">Search</app-buttons>
+          <app-buttons variant="outline" (click)="onReset()">Reset</app-buttons>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ LIST + DETAILS ============ -->
+  <div class="lt-split">
+    <!-- LEFT: Grant Listings -->
+    <section class="lt-list">
+      <div class="lt-list-head">
+        <div>
+          <h2>Grant Listings</h2>
+          <small>Showing {{ pagedCards.length }} of {{ totalItems }} results</small>
+        </div>
+
+        <select
+          aria-label="Sort by"
+          [ngModel]="sortKey"
+          (ngModelChange)="onSort($event)"
+          name="sort"
+        >
+          @for (o of sortOptions; track o.key) {
+            <option [value]="o.key">{{ o.label }}</option>
+          }
+        </select>
+      </div>
+
+      @if (loading) {
+        <div class="no-result">
+          <i class="bi bi-hourglass-split"></i>
+          <span>Loading grants...</span>
+        </div>
+      } @else if (error) {
+        <div class="no-result">
+          <i class="bi bi-exclamation-circle"></i>
+          <span>{{ error }}</span>
+        </div>
+      } @else if (cards.length) {
+        <app-table
+          [grants]="pagedCards"
+          [selectedId]="selected?.id ?? null"
+          (select)="onSelect($event)"
+        ></app-table>
+      } @else {
+        <div class="no-result">
+          <i class="bi bi-inbox"></i>
+          <span>No grants match these filters.</span>
+        </div>
+      }
+
+      <app-pagination
+        [totalItems]="totalItems"
+        [pageSize]="pageSize"
+        [currentPage]="currentPage"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-pagination>
+    </section>
+
+    <!-- RIGHT: Details panel -->
+    @if (selected; as g) {
+      <aside class="lt-detail" id="lt-detail">
+        <button type="button" class="d-back" (click)="closeDetail()">
+          <i class="bi bi-arrow-left"></i> Back to results
+        </button>
+
+        <div class="d-head">
+          <span class="d-type">{{ detail?.type ?? g.type ?? 'Grant' }}</span>
+          @if (isOngoing()) {
+            <b class="d-status">● ONGOING</b>
+          } @else if (isClosingSoon(g)) {
+            <b class="d-status soon">● CLOSING SOON</b>
+          } @else {
+            <b class="d-status">● OPEN</b>
+          }
+          @if (g.isNew) {
+            <span class="d-new">NEW</span>
+          }
+          <app-buttons
+            class="d-save"
+            variant="outline"
+            size="sm"
+            [icon]="g.isFav ? 'bi-bookmark-fill' : 'bi-bookmark'"
+            (click)="toggleSave(g)"
+          >
+            {{ g.isFav ? 'Saved' : 'Save' }}
+          </app-buttons>
+        </div>
+
+        <h2>{{ g.title }}</h2>
+        <div class="d-by">
+          <b>{{ detail?.donor || g.donor }}</b> • Posted
+          {{ detail?.posted || g.posted | date: 'MMM d, y' }}
+        </div>
+
+        <div class="d-chips">
+          <span class="green">{{ detail?.amount ?? g.amount }}</span>
+          <span class="orange">
+            Deadline:
+            @if (isOngoing()) {
+              Ongoing
+            } @else {
+              {{ deadlineOf(g) | date: 'MMM d, y' }}
+            }
+          </span>
+          <span class="plain" [attr.title]="detail?.locationFull || null">
+            {{ detail?.locationLabel ?? g.state }}
+          </span>
+        </div>
+
+        <div class="d-sec">
+          <h4>Grant Intro</h4>
+          @if (detailLoading) {
+            <p class="d-loading"><i class="bi bi-hourglass-split"></i> Loading details...</p>
+          } @else if (detailError) {
+            <p class="d-loading">
+              Could not load details.
+              <button type="button" class="d-retry" (click)="retryDetail()">Retry</button>
+            </p>
+            @if (detailErrMsg) {
+              <p class="d-loading">
+                <small>{{ detailErrMsg }}</small>
+              </p>
+            }
+          } @else {
+            <p>{{ detail?.intro || g.description || g.title }}</p>
+          }
+        </div>
+
+        <div class="d-sec">
+          <h4>Funding</h4>
+          <dl>
+            <div>
+              <dt>Grant Range</dt>
+              <dd>{{ detail?.amount ?? g.amount }}</dd>
+            </div>
+            <div>
+              <dt>Grant Type</dt>
+              <dd>{{ detail?.type ?? g.type ?? 'Grant' }}</dd>
+            </div>
+            @if (detail?.duration) {
+              <div>
+                <dt>Duration</dt>
+                <dd>{{ detail?.duration }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+
+        <div class="d-sec">
+          <h4>Donor</h4>
+          <dl>
+            <div>
+              <dt>Donor Name</dt>
+              <dd>{{ detail?.donor || g.donor }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="d-sec">
+          <h4>Dates</h4>
+          <dl>
+            <div>
+              <dt>Deadline</dt>
+              <dd class="warn">
+                @if (isOngoing()) {
+                  Ongoing
+                } @else {
+                  {{ deadlineOf(g) | date: 'MMM d, y' }}
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>Post Date</dt>
+              <dd>{{ detail?.posted || g.posted | date: 'MMM d, y' }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        @if (detail?.eligibility?.length) {
+          <div class="d-sec">
+            <h4>Eligibility</h4>
+            <ul>
+              @for (e of detail!.eligibility; track $index) {
+                <li>{{ e }}</li>
+              }
+            </ul>
+          </div>
+        } @else if (detail?.contentHtml) {
+          <div class="d-sec">
+            <h4>About this Grant</h4>
+            <div class="d-content" [innerHTML]="detail!.contentHtml"></div>
+          </div>
+        }
+
+        <div class="d-actions">
+          <app-buttons (click)="onView(g)">View Full Details →</app-buttons>
+          @if (detail?.linkUrl) {
+            <app-buttons variant="outline" icon="bi-box-arrow-up-right" (click)="onApply()">
+              Official Website
+            </app-buttons>
+          }
+        </div>
+      </aside>
+    }
+  </div>
+</div>

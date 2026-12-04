@@ -84,69 +84,29 @@
             </div>
           }
 
-          <!-- Aim -->
-          @if (p.aim.length) {
-            <section class="wd-sec" id="wd-aim">
-              <h2>{{ text.aimTitle }}</h2>
-              <div class="wd-key">
-                @for (x of p.aim; track $index) {
-                  <p>{{ x }}</p>
-                }
-              </div>
-            </section>
-          }
+          <!-- Article text (API ka text, clean karke jaisa hai waisa) -->
+          <div class="wd-html" [innerHTML]="rawHtml()"></div>
 
-          <!-- Objectives -->
-          @if (p.objectives.length) {
-            <section class="wd-sec" id="wd-objectives">
-              <h2>{{ text.objectivesTitle }}</h2>
-              <ul class="wd-obj">
-                @for (x of p.objectives; track $index) {
-                  <li>{{ x }}</li>
-                }
-              </ul>
-            </section>
-          }
-
-          <!-- Subjects -->
-          @if (p.subjects.length) {
-            <section class="wd-sec" id="wd-subjects">
-              <h2>{{ text.subjectsTitle }}</h2>
-              <ul class="wd-sub">
-                @for (x of p.subjects; track $index) {
-                  <li>{{ x }}</li>
-                }
-              </ul>
-            </section>
-          }
-
-          <!-- Trainer -->
-          @if (toc().length && (trainerParas().length || author())) {
-            <section class="wd-sec" id="wd-trainer">
-              <h2>{{ text.trainerTitle }}</h2>
-              <div class="wd-tr">
-                @if (author(); as au) {
+          <!-- Author bio (jo text me nahi hai) -->
+          @if (author(); as au) {
+            @if (bioExtra().length) {
+              <section class="wd-sec" id="wd-author">
+                <h2>{{ p.trainer.length ? 'About the trainer' : text.trainerTitle }}</h2>
+                <div class="wd-tr">
                   @if (au.image && avatarOk()) {
                     <img class="wd-photo" [src]="au.image" [alt]="au.name" (error)="avatarOk.set(false)" />
                   } @else {
                     <i class="wd-av lg">{{ initials() }}</i>
                   }
-                }
-                <div>
-                  @if (author(); as au) {
+                  <div>
                     <h3>{{ au.name }}</h3>
-                  }
-                  @for (x of trainerParas(); track $index) {
-                    <p>{{ x }}</p>
-                  }
+                    @for (x of bioExtra(); track $index) {
+                      <p>{{ x }}</p>
+                    }
+                  </div>
                 </div>
-              </div>
-            </section>
-          }
-
-          <!-- Fallback: text ka format alag ho to jaisa aaya waisa dikhao -->
-          @if (!hasSections()) {
-            <div class="wd-html" [innerHTML]="rawHtml()"></div>
+              </section>
+            }
           }
 
           <!-- Bottom CTA -->
@@ -169,6 +129,25 @@
 
         <!-- ===== Sidebar ===== -->
         <aside class="wd-side">
+          <!-- On this page (sabse upar) -->
+          @if (toc().length > 1) {
+            <section class="wd-card wd-box wd-toc-box">
+              <h3>{{ text.tocTitle }}</h3>
+              <ul class="wd-toc">
+                @for (t of toc(); track t.id) {
+                  <li>
+                    <a
+                      href="#"
+                      [class.on]="activeId() === t.id"
+                      (click)="goToSection(t.id, $event)"
+                      >{{ t.label }}</a
+                    >
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
           <section class="wd-card wd-box">
             @if (startMs()) {
               <h3>
@@ -237,24 +216,6 @@
               </button>
             </div>
           </section>
-
-          @if (toc().length > 1) {
-            <section class="wd-card wd-box wd-toc-box">
-              <h3>{{ text.tocTitle }}</h3>
-              <ul class="wd-toc">
-                @for (t of toc(); track t.id) {
-                  <li>
-                    <a
-                      href="#"
-                      [class.on]="activeId() === t.id"
-                      (click)="goToSection(t.id, $event)"
-                      >{{ t.label }}</a
-                    >
-                  </li>
-                }
-              </ul>
-            </section>
-          }
 
           @if (recent().length) {
             <section class="wd-card wd-box">

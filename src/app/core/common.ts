@@ -26,6 +26,8 @@ export class Common {
       `${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}` +
       `; expires=${date.toUTCString()}; path=/; SameSite=Lax`;
     if (environment.domain) cookie += `; domain=${environment.domain}`;
+    // https par Secure lagao (localhost http par cookie set hoti rahe)
+    if (location.protocol === 'https:') cookie += '; Secure';
 
     document.cookie = cookie;
     return true;
@@ -73,13 +75,17 @@ export class Common {
     return CryptoJS.AES.encrypt(JSON.stringify(value), key).toString();
   }
 
+  // Galat key / corrupt data par crash nahi, empty string milegi
   decrypt(key: string, value: string): string {
-    const bytes = CryptoJS.AES.decrypt(value, key);
-    return bytes.toString(CryptoJS.enc.Utf8);
+    try {
+      const bytes = CryptoJS.AES.decrypt(value, key);
+      return bytes.toString(CryptoJS.enc.Utf8);
+    } catch {
+      return '';
+    }
   }
 
-  // Backend wala AES-CBC (environment.cookieKey, empty IV). Purane code jaisa hi rakha hai
-  // taaki backend ke saath match kare.
+  // Backend wala AES-CBC (environment.cookieKey, empty IV). Purane code jaisa hi.
   private aesEncrypt(data: string): string {
     const key = CryptoJS.enc.Utf8.parse(environment.cookieKey);
     const iv = CryptoJS.enc.Utf8.parse('');
@@ -101,7 +107,7 @@ export class Common {
     }
   }
 
-  // URL-safe output: "=" -> "|", "/" -> "!", "+" -> "-"
+  // URL-safe output: "=" -> "|", "/" -> "!", "+" -> "-"  (login password + memberId ke liye)
   encryptData1(data: string): string | null {
     try {
       return this.aesEncrypt(data).replace(/=/g, '|').replace(/\//g, '!').replace(/\+/g, '-');
@@ -140,7 +146,7 @@ export class Common {
     }).format(new Date());
   }
 
-  // YYYY-MM-DD. Purane code me ye bhi sirf year deta tha, isliye ab sahi date di hai
+  // YYYY-MM-DD
   getCurrentDate(): string {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/New_York',

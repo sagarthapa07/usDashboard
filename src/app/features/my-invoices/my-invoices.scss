@@ -116,6 +116,68 @@
 }
 
 /* =====================================================
+   ERROR
+   ===================================================== */
+.inv-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: var(--radiusSm);
+  background: var(--dangerBgClr);
+  color: var(--dangerClr);
+  font-size: var(--smallFont);
+  font-weight: 600;
+}
+
+.inv-retry {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--dangerClr);
+  font: 700 var(--smallFont) var(--fontFamily);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* =====================================================
+   INVOICE LINK + VIEW BUTTON
+   ===================================================== */
+.inv-link {
+  color: var(--primaryClr);
+  font-weight: 600;
+  text-decoration: none;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.inv-st-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inv-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--primaryClr);
+  border-radius: 6px;
+  background: var(--cardBgClr);
+  color: var(--primaryClr);
+  font-size: var(--smallFont);
+  font-weight: 700;
+  text-decoration: none;
+  &:hover {
+    background: var(--primaryClr);
+    color: var(--whiteClr, #fff);
+  }
+}
+
+/* =====================================================
    RESPONSIVE
    ===================================================== */
 @media (max-width: 900px) {

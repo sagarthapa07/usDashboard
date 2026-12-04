@@ -12,7 +12,6 @@ export interface GrantFilter {
   publishedTo: string;
 }
 
-// Grant card ka data (dono design isi se chalenge)
 // Grant card ka data (saare design isi se chalenge)
 export interface GrantCardData {
   id: number | string;
@@ -23,7 +22,14 @@ export interface GrantCardData {
   category: string; // "Community Development"
   deadline: string; // ISO date: '2026-11-03'
   posted?: string; // ISO date (detailed design me dikhta hai)
-  type?: 'Grant' | 'Program' | 'Fellowship' | 'Scholarship';
+  type?:
+    | 'Grant'
+    | 'Program'
+    | 'Fellowship'
+    | 'Scholarship'
+    | 'Events'
+    | 'Training'
+    | 'Awards, Prizes and Challenges';
   description?: string; // row design me selected hone par dikhta hai
   isNew?: boolean; // row design me "NEW" badge
   source?: GrantSource; // 'federal' ya 'foundation' (Latest page ke tabs ke liye)
@@ -35,7 +41,7 @@ export interface GrantCardData {
   image?: string;
   url?: string;
 }
-export type ResourceType = 'proposal' | 'ebook' | 'video' | 'article' | 'course';
+export type ResourceType = 'proposal' | 'ebook' | 'article' | 'video' | 'course' ;
 
 export interface ResourceData {
   id: number | string;
@@ -65,6 +71,7 @@ export interface AdvancedFilterValue {
   states: (string | number)[];
   areas: (string | number)[];
   grantSizes: string[];
+  grantTypes: string[];
   donors: (string | number)[];
 }
 
@@ -75,6 +82,7 @@ export interface SearchBarValue {
   type: SearchBarType;
   closingSoon: boolean;
   includeExpired: boolean;
+  ongoingGrants?: boolean;
 }
 
 /* =====================================================
@@ -169,6 +177,7 @@ export interface PageHeading {
   title: string;
   subtitle: string;
 }
+
 /* =====================================================
    FOOTER ke types
    ===================================================== */
@@ -231,8 +240,7 @@ export interface OverviewBlock {
 }
 
 /* =====================================================
-   datatype.ts me NEECHE ye add karo
-   (AdvancedFilterValue aur SearchBarValue pehle se hain)
+   ADVANCED SEARCH ke options
    ===================================================== */
 export interface GrantSizeOption {
   key: string; // AdvancedFilterValue.grantSizes me yahi key jayegi
@@ -254,8 +262,7 @@ export interface MultiFilterConfig {
   icon: string;
 }
 
-/* datatype.ts me NEECHE ye add karo */
-
+/* ===== MY GRANTS ===== */
 export type MyGrantStatus = 'saved' | 'inprogress' | 'submitted' | 'awarded' | 'declined';
 
 export interface MyGrantStatusOption {
@@ -306,14 +313,18 @@ export interface FavCollection {
 }
 
 export interface FavItem {
-  id: string | number;
+  id: string | number; // bookmark id (remove ke liye yahi chahiye)
   kind: FavKind;
   title: string;
   meta: string; // donor / presenter / category
-  tone: string; // thumbnail ka colour
+  tone: string; // thumbnail ka colour (image na ho tab)
   icon: string;
   addedOn: string; // YYYY-MM-DD
   deadline?: string; // sirf funding items ke liye
+  image?: string;
+  url?: string; // "opportunity/op/<slug>"
+  recordId?: string; // encrypted record id (archive ke liye)
+  refType?: string; // "OP", "SP", ...
 }
 
 export interface ArchivedGrantItem {
@@ -382,6 +393,7 @@ export interface DownloadPageText {
 export type InvoiceStatus = 'Success' | 'Pending' | 'Failed';
 
 export interface InvoiceItem {
+  recordId?: string; // API ki invoice id (details page isi se khulta hai)
   id: string; // 'USIN-202409-00008/USD-01'
   date: string; // YYYY-MM-DD (invoice ki date)
   plan: string; // 'USD 1'
@@ -390,6 +402,53 @@ export interface InvoiceItem {
   dur: string; // '1 Year'
   end: string; // YYYY-MM-DD (plan kab tak chalega)
   status: InvoiceStatus;
+}
+
+/* ===== INVOICE DETAILS (API) ===== */
+export interface InvoiceDetail {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  firstName: string | null;
+  lastName: string | null;
+  address: string | null;
+  cityname: string | null;
+  statename: string | null;
+  country: string | null;
+  zipcode: string | null;
+  emailAddress: string | null;
+  phoneNumber: string | null;
+  invStatus: string | null;
+  planName: string | null;
+  planAmount: number;
+  planActivationDate: string | null;
+  planDuration: number;
+  planDurationUnit: string | null;
+  planExpiryDate: string | null;
+  extendedExpiryDate: string | null;
+  couponCode: string | null;
+  discountAmount: number;
+  miscAdd: number;
+  remarkForMiscAdd: string | null;
+  miscLess: number;
+  remarkForMiscLess: string | null;
+  netTaxableAmount: number;
+  currency: string | null;
+  cgstpercent: number;
+  cgstamount: number;
+  sgstpercent: number;
+  sgstamount: number;
+  igstpercent: number;
+  igstamount: number;
+  totalGst: number;
+  netInvoiceAmount: number;
+  paymentMode: string | null;
+}
+
+export interface GetInvoiceResponse {
+  status: number;
+  message: string;
+  invoice: InvoiceDetail | null;
 }
 
 export interface InvoicePageText {
@@ -463,7 +522,7 @@ export interface DonorPageText {
   tutorialSteps: string[];
 }
 
-// ===== Funding Alert =====
+/* ===== Funding Alert ===== */
 export type FundingAlertFrequency = 'Daily' | 'Weekly' | 'Monthly';
 
 export type FundingAlertPickerKey = 'states' | 'areas';
@@ -518,7 +577,7 @@ export interface FundingAlertPageText {
   tutorialUrl: string;
 }
 
-// ===== Alert Grants =====
+/* ===== Alert Grants ===== */
 export type AlertGrantSort = 'newest' | 'deadline' | 'relevant';
 
 export interface AlertGrantSortOption {
@@ -551,6 +610,7 @@ export interface AlertGrantsPageText {
   noMatchText: string;
   noAreaChips: string;
 }
+
 /* ===== UPDATE PROFILE ===== */
 export interface ProfileNotifications {
   newGrants: boolean;
@@ -685,8 +745,6 @@ export interface PasswordPageText {
   subtitle: string;
   forgotBtn: string;
   capsText: string;
-  signOutTitle: string;
-  signOutSub: string;
   saveBtn: string;
   savingBtn: string;
   lastChangedLabel: string;
@@ -694,11 +752,16 @@ export interface PasswordPageText {
   rulesTitle: string;
   tipsTitle: string;
   tips: string[];
+  signOutTitle: string; // ADD
+  signOutSub: string; // ADD
   mismatch: string;
   match: string;
   genericError: string;
   toastDone: string;
-  toastDoneOthers: string;
+  currentRequired: string;
+  rulesNotMet: string;
+  confirmRequired: string;
+  sessionError: string;
   // Forgot password dialog
   fpTitle: string;
   fpTextBefore: string; // "... reset link to" (iske baad email bold me aata hai)
@@ -715,10 +778,6 @@ export interface PasswordPageText {
   fpError: string;
 }
 
-/* =====================================================
-   datatype.ts ke ekdum END me ye paste karo
-   ===================================================== */
-
 /* ===== SAMPLE PROPOSALS ===== */
 export interface SampleProposal {
   id: number | string;
@@ -732,8 +791,8 @@ export interface SampleProposal {
   colorTo: string; // gradient end
   coverImg?: string; // real cover image ka url (hai to wahi dikhegi)
   pdfUrl?: string;
-  summary?: string; // <-- ADD
-  topics?: string[]; // <-- ADD
+  summary?: string;
+  topics?: string[];
 }
 
 export interface SampleProposalTagColor {
@@ -788,8 +847,8 @@ export interface Ebook {
   colorTo: string;
   coverImg?: string;
   pdfUrl?: string;
-  summary?: string; // <-- ADD
-  topics?: string[]; // <-- ADD
+  summary?: string;
+  topics?: string[];
 }
 
 export interface EbookPageText {
@@ -820,10 +879,6 @@ export interface EbookPageText {
   emptyBtn: string;
   loading: string;
 }
-
-/* =====================================================
-   datatype.ts ke ekdum END me ye paste karo
-   ===================================================== */
 
 /* ===== TRAINING VIDEOS ===== */
 export type TrainingVideoSortKey = 'newest' | 'az' | 'shortest';
@@ -903,9 +958,6 @@ export interface TrainingVideoPageText {
   videoErrorTitle: string;
   videoErrorText: string;
 }
-/* =====================================================
-   datatype.ts ke ekdum END me ye paste karo
-   ===================================================== */
 
 /* ===== ARTICLES ===== */
 export type ArticleCategoryKey =
@@ -942,10 +994,13 @@ export interface ArticleSection {
   text: string;
 }
 
+// Static Article aur API (ArticleDetailResponse) dono isi se chalte hain
 export interface ArticleAuthor {
+  id?: string;
   name: string;
-  role: string;
-  bio: string;
+  role?: string;
+  bio: string; // HTML ya plain text
+  image?: string;
 }
 
 // Article ka poora body (details page me dikhta hai)
@@ -1033,9 +1088,6 @@ export interface ArticleDetailText {
   notFoundTitle: string;
   notFoundText: string;
 }
-/* =====================================================
-   datatype.ts ke ekdum END me ye paste karo
-   ===================================================== */
 
 /* ===== WEBINARS ===== */
 export type WebinarCategoryKey =
@@ -1203,10 +1255,6 @@ export interface WebinarDetailText {
   notFoundText: string;
 }
 
-/* =====================================================
-   datatype.ts ke ekdum END me ye paste karo
-   ===================================================== */
-
 /* ===== COURSES ===== */
 export type CourseCategoryKey = 'ai' | 'strategy' | 'partnerships' | 'csr' | 'proposal';
 
@@ -1340,6 +1388,7 @@ export interface CourseDetailText {
   notFoundTitle: string;
   notFoundText: string;
 }
+
 /* ===== PDF VIEWER + RESOURCE DETAILS ===== */
 export interface PdfViewerText {
   pageLabel: string;
@@ -1416,10 +1465,9 @@ export type DropdownType =
   | 'date'
   | 'funding';
 
-export interface DropdownItem {
-  id: string | number;
-  name: string;
-}
+/* =====================================================
+   API types
+   ===================================================== */
 
 // State API response
 export interface StateApiItem {
@@ -1453,8 +1501,8 @@ export interface LatestGrantsRequest {
   memberId: string;
   platform: string;
   viewType: string;
-  countries: DropdownItem[]; // pehle (number | string)[] tha
-  issues: DropdownItem[]; // pehle (number | string)[] tha
+  countries: DropdownItem[];
+  issues: DropdownItem[];
   toDate: string | null;
   fromDate: string | null;
 }
@@ -1524,12 +1572,25 @@ export interface LoginRequest {
   password: string;
 }
 
+// Login / refresh response me aane wala session data
+export interface SessionVariable {
+  memberId?: string | number;
+  name?: string;
+  email?: string;
+  plan?: string;
+  country?: string;
+  expiry?: string;
+  planId?: string;
+  platform?: string;
+}
+
 export interface AuthTokenResponse {
   status: number;
   message: string;
   tokenResponse?: {
     jwtToken: string;
   };
+  sessionVariable?: SessionVariable;
 }
 
 // Login API ko jo body jaati hai (password encrypted hota hai)
@@ -1540,6 +1601,16 @@ export interface LoginApiPayload {
   userIP: string;
 }
 
+/* ---------- Member cookie (login ke time save hota hai) ---------- */
+export interface MemberCookie {
+  memberId: string; // encrypted key, jaise "q4kvSpcHhvH7Ldy5EfUsZA||"
+  name: string;
+  email: string;
+  planId: string;
+  platform: string;
+}
+
+/* ---------- Deadline Calendar ---------- */
 export interface CalendarGrantsRequest {
   pageIndex: number;
   pageSize: number;
@@ -1551,7 +1622,6 @@ export interface CalendarGrantsRequest {
   dateVal: string;
 }
 
-/* ---------- Deadline Calendar ---------- */
 export type ViewMode = 'grid' | 'list' | 'calendar';
 export type CalSortKey = 'newest' | 'funding' | 'title';
 export type Urgency = 'u1' | 'u2' | 'u3';
@@ -1613,7 +1683,6 @@ export interface AddBookmarkResponse {
   result: { favoriteId: number } | null;
 }
 
-
 export interface RemoveBookmarkRequest {
   bookmarkId: number; // AddBookmark se mila favoriteId
   referenceId: number; // remove me 0
@@ -1625,13 +1694,6 @@ export interface RemoveBookmarkResponse {
   status: number;
   message: string;
   successCode: number; // 1 = success
-}
-
-/* ---------- Member cookie (login ke time save hota hai) ---------- */
-export interface MemberCookie {
-  memberId: string; // encrypted key, jaise "q4kvSpcHhvH7Ldy5EfUsZA||"
-  name: string;
-  email: string;
 }
 
 export type GrantAudience = 'organization' | 'business' | 'individual';
@@ -1707,14 +1769,7 @@ export interface MemberDownloadsResponse {
   note?: string;
 }
 
-export interface MemberCookie {
-  memberId: string;
-  name: string;
-  email: string;
-  planId: string;
-  platform: string;
-}
-
+/* ---------- Ebooks API ---------- */
 export interface EbookApiItem {
   downloadIndex: string;
   image: string;
@@ -1833,13 +1888,6 @@ export interface ArticleDetailItem {
   authorId: string;
 }
 
-export interface ArticleAuthor {
-  id: string;
-  name: string;
-  bio: string; // HTML
-  image: string;
-}
-
 export interface ArticleRecent {
   title: string;
   url: string;
@@ -1863,7 +1911,7 @@ export interface ArticleDetailResponse {
   favorite?: ArticleFavorite | null;
 }
 
-/* ===== Training Videos ===== */
+/* ===== Training Videos (API) ===== */
 export interface VideoApiItem {
   image: string;
   url: string;
@@ -1941,12 +1989,14 @@ export interface VideoDetailResponse {
   };
 }
 
+/* ---------- Resource bookmark (video, course, ...) ---------- */
 export interface ResourceBookmarkAddRequest {
   memberId: string;
   recordId: string;
   recordType: string; // 'Course', 'Video', 'Article' ...
   timestamp: string;
 }
+
 export interface ResourceBookmarkAddResponse {
   status: number;
   message: string;
@@ -1969,6 +2019,7 @@ export interface ResourceBookmarkRemoveResponse {
   message: string;
 }
 
+/* ---------- Courses (API) ---------- */
 export interface CourseApiItem {
   id: string;
   title: string;
@@ -2015,7 +2066,6 @@ export interface CourseListItem {
   variant: number;
 }
 
-
 export interface CourseDetailResponse {
   status: number;
   message?: string;
@@ -2026,6 +2076,7 @@ export interface CourseDetailResponse {
   favorite?: { id?: string } | null;
 }
 
+/* ---------- Webinars (API) ---------- */
 export interface LatestWebinarsRequest {
   pageIndex: number;
   pageSize: number;
@@ -2101,3 +2152,526 @@ export interface WebinarDetailResponse {
   isFavorite: boolean;
   favorite?: { id: string | null } | null;
 }
+
+/* ---------- Funding Alerts (API) ---------- */
+export interface AlertStateItem {
+  id: number;
+  state: string;
+}
+
+export interface AlertIssueItem {
+  id: number;
+  issue: string;
+}
+
+// export interface AlertSaveRequest {
+//   focusIssues: AlertIssueItem[];
+//   focusStates: AlertStateItem[];
+//   memberId: string; // plain number string, jaise "36"
+//   clientIP: string;
+// }
+
+export interface AlertSaveRequest {
+  memberId: string; // encrypted member key (cookie), jaise "q4kvSpcHhvH7Ldy5EfUsZA||"
+  ClientIP: string;
+  focusIssues: { id: number; issue: string }[];
+  focusStates: { id: number; state: string }[];
+  focusCountries?: any[]; // sirf AddAlertAreas me jata hai, abhi hamesha []
+}
+
+export interface AlertSaveResponse {
+  status: number;
+  message: string;
+  successCode: number; // 1 = success
+}
+
+/* ===== MY ARCHIVES (API) ===== */
+export interface ArchiveApiItem {
+  recordIndex: string;
+  memberIndex: string;
+  refIndex: string; // encrypted record id
+  refType: string; // jaise "OP"
+  urlRecordType: string;
+  title: string;
+  code: string;
+  domain: string;
+  url: string; // "opportunity/op/<slug>"
+  image: string;
+}
+
+export interface GetArchivesResponse {
+  status: number;
+  message: string;
+  archives: ArchiveApiItem[];
+}
+
+export type ArchiveSortKey = 'recent' | 'az' | 'za';
+
+export interface ArchiveSortOption {
+  key: ArchiveSortKey;
+  label: string;
+}
+
+/* ===== MY FAVORITES (API) ===== */
+export interface FavApiItem {
+  id: string; // bookmark id
+  memberId: string;
+  recordId: string;
+  recordType: string; // "Funding opportunity", "Sample Proposal", "eBook", "Article", "Training Video", "Course"
+  urlRecordType: string; // "OP", "SP", "DL", "FA", "VD", "TC"
+  title: string;
+  code: string;
+  domain: string;
+  url: string;
+  image: string;
+}
+
+export interface GetFavoritesResponse {
+  status: number;
+  message: string;
+  favorites: FavApiItem[];
+}
+
+/* ===== MY INVOICES (API) ===== */
+export interface InvoiceApiItem {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string; // "September 11, 2024"
+  invStatus: string | null; // "Paid" / "Success"
+  planAmount: number;
+  planDuration: number;
+  planDurationUnit: string | null; // "Year"
+  planExpiryDate: string | null;
+  extendedExpiryDate: string | null;
+  currency: string | null; // "USD" / "INR"
+  netInvoiceAmount: number;
+  paymentMode: string | null; // "Stripe" / "InstaMojo"
+  transactionStatus: string | null; // "SUCCESS" / "Success"
+}
+
+export interface GetInvoicesResponse {
+  status: number;
+  message: string;
+  invoices: InvoiceApiItem[];
+}
+
+/* ===== ADVANCE SEARCH (API) ===== */
+export interface GrantTypeOption {
+  key: string; // API ko yahi string jayegi
+  label: string;
+}
+
+export interface AdvanceSearchRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  filterBy: string; // '-' | 'PD' | 'DD'
+  fromDate: string | null;
+  toDate: string | null;
+  Platform: string;
+  ViewType: string;
+  UserIP: string;
+  SearchText: string;
+  deadlineFreeGrants: boolean;
+  includeExpired: boolean;
+  issues: string[];
+  states: string[];
+  grantSizes: string[];
+  grantTypes: string[];
+  donors: string[];
+}
+
+export interface AdvanceGrantApiItem {
+  id: number;
+  image: string;
+  url: string;
+  title: string;
+  category: string; // "Grant" / "Events" ... (asal me grant type)
+  donorAgency: string;
+  grantSize: string;
+  posted: string; // "November 24, 2026"
+  dateVal: number; // 20261124
+  deadline: string; // "February 26, 2027" ya "Ongoing"
+}
+
+export interface AdvanceSearchResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  item1: AdvanceGrantApiItem[];
+  item2: number; // total grants (pagination ke liye)
+}
+
+export interface StateCountyGrantsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  states: { id: number | string; name: string }[];
+  counties: { id: number | string; name: string }[];
+}
+
+export interface GetUSStateCountiesResponse {
+  status: number;
+  message: string;
+  result: { id: number; name: string }[];
+}
+
+/* ===== INSULAR AREAS ===== */
+export interface InsularAreaGrantsRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  areas: { id: number | string; name: string }[];
+}
+
+export interface GetInsularAreasResponse {
+  status: number;
+  message: string;
+  result: { id: number; name: string }[];
+}
+
+/* ---------- DASHBOARD: GetUsGrantsPaging ---------- */
+export interface GrantsPagingRequest {
+  pageIndex: number;
+  pageSize: number;
+  userIp: string;
+  memberId: string;
+  platform: string;
+  viewType: string;
+  searchText: string;
+  recType: string;
+}
+
+export interface GrantsPagingItem {
+  recIndex: number;
+  category: string;
+  deadline: string;
+  description: string;
+  donorCountry: string;
+  image: string;
+  lastUpdated: string;
+  moduleName: string;
+  recType: string;
+  title: string;
+  url: string;
+  status: string;
+}
+
+export interface GrantsPagingResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  result: GrantsPagingItem[];
+  recordCount: number;
+}
+
+/* ---------- MEMBER PROFILE types ---------- */
+export interface RegisteredMember {
+  memberIndex: number;
+  firstName: string;
+  lastName: string;
+  emailAddress: string;
+  address: string;
+  city: string;
+  stateProvince: string;
+  country: string;
+  zipPostalCode: string;
+  phoneNumber: string;
+  countryIndex: number;
+  countryType: string;
+  seletectedPlan: string;
+  planIndex: number;
+  memberStatus: string;
+  expiryDate: string;
+  referenceUrl: string;
+  [key: string]: any;
+}
+
+export interface GetMemberResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  registeredMember: RegisteredMember | null;
+}
+
+export interface UpdateMemberRequest {
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  memberPassword: string;
+  country: string;
+  countryId: string;
+  contactNo: string;
+  state: string;
+  city: string;
+  address: string;
+  zipCode: string;
+  planId: string;
+  clientTime: string;
+  refURL: string;
+  regMode: string;
+  ipAddress: string;
+}
+
+export interface UpdateMemberResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  result: number;
+}
+
+export interface MemberSessionData {
+  memberId: number;
+  name: string;
+  email: string;
+  password: string | null;
+  planId: number;
+  plan: string;
+  countryId: number;
+  country: string;
+  memberStatus: string;
+  emailStatus: string;
+  expiry: string; // ISO date
+  viewType: string;
+  regMode: string;
+  pmtMode: string;
+  platform: string;
+}
+
+export interface AuthenticateMemberResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  memberSessionData?: MemberSessionData | null;
+  jwtToken?: string;
+}
+
+export interface GetMemberByEmailResponse {
+  status: number;
+  message: string;
+  member: RegisteredMember | null;
+  gstDetail?: any;
+}
+/* ===== PUBLIC HOME PAGE ===== */
+export interface PublicNavLink {
+  label: string;
+  path: string;
+}
+
+export interface HomeHero {
+  eyebrow: string;
+  titleStart: string;
+  titleAccent: string;
+  text: string;
+  primaryBtn: string;
+  primaryLink: string;
+  secondaryBtn: string;
+  secondaryLink: string;
+  audience: string;
+}
+
+export interface HomeHeroTile {
+  icon: string; // bootstrap icon
+  label: string;
+}
+
+export interface HomeHeroPanel {
+  head: string;
+  heading: string;
+  search: string;
+  tiles: HomeHeroTile[];
+  line: string;
+  floatTop: string;
+  floatBottom: string;
+  caption: string;
+}
+
+export interface HomeJourneyStep {
+  no: string;
+  title: string;
+  sub: string;
+}
+
+export interface HomeSectionHead {
+  eyebrow: string;
+  title: string;
+  text?: string;
+}
+
+export interface HomeFeature {
+  key: string;
+  category: 'Discover' | 'Plan' | 'Learn' | 'Organize';
+  icon: string; // bootstrap icon
+  title: string;
+  text: string;
+  points: string[]; // 3 points (card ke mini UI me bhi yahi dikhte hain)
+  benefit: string;
+  art: 0 | 1 | 2 | 3; // card ke upar ka background variant
+}
+
+export interface HomeWhyPoint {
+  title: string;
+  text: string;
+}
+
+export interface HomeWhy {
+  eyebrow: string;
+  title: string;
+  paragraphs: string[];
+  btn: string;
+  link: string;
+  points: HomeWhyPoint[];
+}
+
+export interface HomeAudience {
+  label: string; // "01 / Nonprofits"
+  title: string;
+  text: string;
+}
+
+export interface HomeStep {
+  no: string;
+  title: string;
+  text: string;
+}
+
+export interface HomeMembership {
+  eyebrow: string;
+  title: string;
+  text: string;
+  btn: string;
+  link: string;
+  planName: string;
+  price: string;
+  per: string;
+  planText: string;
+  planBtn: string;
+}
+
+export interface HomeFaq {
+  q: string;
+  a: string;
+}
+
+export interface HomeCta {
+  title: string;
+  text: string;
+  btn: string;
+  link: string;
+}
+
+export interface PublicFooterInfo {
+  brand: string;
+  about: string;
+  copyright: string;
+  quickTitle: string;
+  quickLinks: PublicNavLink[];
+  contactTitle: string;
+  addressLines: string[];
+  supportLabel: string;
+  bottom: string;
+  helpLabel: string;
+  supportTitle: string;
+  supportText: string;
+  supportEmail: string;
+  supportPhone: string;
+  closeBtn: string;
+}
+/* ===== PREMIUM FEATURES + PRICING (public pages) ===== */
+export interface PremiumHero {
+  eyebrow: string;
+  titleStart: string;
+  titleAccent: string;
+  text: string;
+  btn: string;
+  link: string;
+}
+
+export type PremiumTabKey = 'All' | HomeFeature['category'];
+
+export interface PremiumTab {
+  key: PremiumTabKey;
+  label: string;
+}
+
+export interface PremiumPageText {
+  title: string;
+  countText: string; // {count} = filter ke baad kitne tools
+}
+
+// true = tick, false = dash, string = seedha text ("Random", "Customized")
+export type PlanCell = boolean | string;
+
+export interface PricingPlan {
+  key: string;
+  name: string;
+  tagline: string;
+  price: string;
+  per: string;
+  features: string[];
+  btn: string;
+  link: string;
+  popular?: boolean;
+  ribbon?: string;
+}
+
+export interface PricingRow {
+  feature: string;
+  free: PlanCell;
+  member: PlanCell;
+}
+
+export interface PricingHead {
+  crumbHome: string;
+  crumbCurrent: string;
+  eyebrow: string;
+  title: string;
+  text: string;
+}
+
+export interface PricingCompareText {
+  title: string;
+  colFeature: string;
+  colFree: string;
+  colMember: string;
+}
+
+export interface GenerateResetTokenResponse {
+  status: number;
+  message: string;
+  resetToken?: string;
+}
+
+export interface ResetPasswordRequest {
+  memberId: string; // cookie wala encrypted member key, jaise "+yJ/lTcb...||"
+  curPassword: string; // encrypted
+  newPassword: string; // encrypted
+  clientIP: string;
+  clientTimeStamp: string; // ISO
+}
+
+export interface ResetPasswordResponse {
+  status: number;
+  message: string;
+  memberId?: string;
+}
+export interface PaymentDetailResponse {
+  status: number;
+  message: string;
+  updatePage?: {
+    textMessage: string;
+    paymentMode: string;
+    redirectUrl: string;
+    redirectText: string;
+    learnMore: boolean;
+  };
+} 

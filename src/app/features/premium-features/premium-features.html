@@ -1,0 +1,52 @@
+<app-auth-topbar />
+
+<main class="pm">
+  <!-- Hero -->
+  <section class="pm-hero">
+    <div class="pm-wrap pm-hero-in">
+      <div class="pm-eyebrow">{{ hero.eyebrow }}</div>
+      <h1>
+        {{ hero.titleStart }}<br />
+        <span>{{ hero.titleAccent }}</span>
+      </h1>
+      <p>{{ hero.text }}</p>
+      <a class="pm-btn" [routerLink]="hero.link">
+        {{ hero.btn }} <i class="bi bi-arrow-right"></i>
+      </a>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="pm-sec">
+    <div class="pm-wrap">
+      <div class="pm-filterbar">
+        <div>
+          <h2>{{ text.title }}</h2>
+          <p>{{ countText }}</p>
+        </div>
+
+        <div class="pm-tabs" role="tablist">
+          @for (t of tabs; track t.key) {
+            <button
+              type="button"
+              role="tab"
+              [class.chosen]="active === t.key"
+              [attr.aria-selected]="active === t.key"
+              (click)="select(t.key)"
+            >
+              {{ t.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="pm-grid">
+        @for (f of visible; track f.key) {
+          <app-feature-card [feature]="f" />
+        }
+      </div>
+    </div>
+  </section>
+</main>
+
+<app-public-footer />

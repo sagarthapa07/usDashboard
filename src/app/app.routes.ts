@@ -35,9 +35,21 @@ import { SampleProposalDetails } from './features/sample-proposal-details/sample
 import { EbookDetail } from './features/ebook-details/ebook-details';
 import { Login } from './features/login/login';
 import { Header } from './shared/header/header';
+import { MyInvoiceDetails } from './features/my-invoice-details/my-invoice-details';
+import { GrantByState } from './features/grant-by-state/grant-by-state';
+import { GrantInsularArea } from './features/grant-insular-area/grant-insular-area';
+import { GrantMap } from './features/grant-map/grant-map';
+import { FullSiteSearch } from './features/full-site-search/full-site-search';
+import { Home } from './features/home/home';
+import { Pricing } from './features/pricing/pricing';
+import { PremiumFeatures } from './features/premium-features/premium-features';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
+  // Public pages (login ke bahar)
+  { path: '', component: Home, pathMatch: 'full' },
+  { path: 'premium-features', component: PremiumFeatures },
+  { path: 'pricing', component: Pricing },
   {
     path: '',
     component: Header, // isme <router-outlet /> hona chahiye
@@ -78,6 +90,11 @@ export const routes: Routes = [
       { path: 'webinar/:id', component: WebinarDetail },
       { path: 'courses', component: Courses },
       { path: 'course/:id', component: CourseDetail },
+      { path: 'invoice/:id', component: MyInvoiceDetails },
+      { path: 'grants/states-counties', component: GrantByState },
+      { path: 'grants/insular-areas', component: GrantInsularArea },
+      { path: 'grants/map', component: GrantMap },
+      { path: 'search', component: FullSiteSearch },
     ],
   },
   { path: '**', redirectTo: '' },

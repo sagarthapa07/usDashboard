@@ -1,0 +1,33 @@
+<article class="fc">
+  <div [class]="'fc-art fc-art--' + feature.art">
+    <div class="fc-orbit"></div>
+
+    <div class="fc-mini">
+      <div class="fc-mini-head">
+        <b><i class="bi" [class]="feature.icon"></i> {{ feature.title }}</b>
+        <span><i class="bi bi-three-dots"></i></span>
+      </div>
+
+      @for (p of feature.points; track p; let i = $index) {
+        <div class="fc-mini-line">
+          <span class="fc-mini-icon"><i class="bi" [class]="miniIcons[i]"></i></span>
+          <span>{{ p }}<i class="fc-bar"></i></span>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="fc-body">
+    <small>{{ feature.category }}</small>
+    <h3>{{ feature.title }}</h3>
+    <p>{{ feature.text }}</p>
+
+    <ul class="fc-points">
+      @for (p of feature.points; track p) {
+        <li>{{ p }}</li>
+      }
+    </ul>
+
+    <div class="fc-benefit"><i class="bi bi-check2"></i> {{ feature.benefit }}</div>
+  </div>
+</article>

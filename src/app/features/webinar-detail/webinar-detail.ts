@@ -116,7 +116,11 @@ function decode(s: string): string {
 
 // HTML => saaf lines (list item ki line "• " se shuru hoti hai)
 function toLines(html: string): string[] {
-  const text = html
+  const text = (html ?? '')
+    // literal "\r\n\t" (escaped text) aur asli newline/tab dono ko space bana do,
+    // taaki ek paragraph beech me na tute
+    .replace(/\\r\\n|\\r|\\n|\\t/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<li(\s[^>]*)?>/gi, '\n• ')
     .replace(/<\/(p|li|ul|ol|div|h[1-6])>/gi, '\n')
@@ -127,6 +131,26 @@ function toLines(html: string): string[] {
     .split('\n')
     .map((l) => l.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim())
     .filter((l) => l && l !== '•');
+}
+
+// Article text ko jaisa hai waisa dikhane ke liye saaf karna:
+// Date/Time + register links hatao, Aim se shuru karo
+function cleanBody(raw: string): string {
+  let h = (raw ?? '').replace(/\\r\\n|\\r|\\n|\\t/g, ' ').replace(/[\r\n\t]+/g, ' ');
+
+  // Intro (Date / Time / links) Aim se pehle hota hai: wo hata do
+  const aim = h.search(/<(strong|b)>\s*aim\s*:?\s*(?:&nbsp;|\s)*<\/\1>/i);
+  if (aim >= 0) h = '<p>' + h.slice(aim);
+
+  h = h
+    .replace(/<(strong|b)>\s*(date|time)\s*:\s*<\/\1>[^<]*(<br\s*\/?>)?/gi, '')
+    .replace(
+      /<a\b[^>]*>\s*(?:click here to register|check your local timings?)[^<]*<\/a>/gi,
+      '',
+    )
+    .replace(/(<br\s*\/?>\s*)+(?=<\/(li|p|div)>)/gi, '');
+
+  return h;
 }
 
 function monthIndex(name: string): number {
@@ -319,22 +343,20 @@ export class WebinarDetail implements OnInit, OnDestroy {
       .toUpperCase(),
   );
 
-  // Author ki bio (HTML hata ke). "-" jaisi ho to khali
-  readonly authorBio = computed(() => {
-    const bio = toLines(this.author()?.bio ?? '').join(' ');
-    return bio.length > 2 ? bio : '';
-  });
+  // Author ki bio paragraphs me (HTML hata ke). "-" jaisi ho to khali
+  readonly authorBioParas = computed(() =>
+    toLines(this.author()?.bio ?? '').filter((l) => l.length > 2),
+  );
 
-  // Trainer section: text me jo likha hai wahi, nahi to author ki bio
-  readonly trainerParas = computed(() => {
-    const t = this.parsed().trainer;
-    if (t.length) return t;
-    return this.authorBio() ? [this.authorBio()] : [];
-  });
-
-  readonly hasSections = computed(() => {
-    const p = this.parsed();
-    return !!(p.aim.length || p.objectives.length || p.subjects.length || p.trainer.length);
+  // Author ki bio ke wo paragraphs jo text ke trainer section me pehle se nahi hain
+  readonly bioExtra = computed(() => {
+    const bio = this.authorBioParas();
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const textKey = norm(this.parsed().trainer.join(' '));
+    return bio.filter((b) => {
+      const k = norm(b).slice(0, 60);
+      return k.length < 10 || !textKey.includes(k);
+    });
   });
 
   // "On this page" me sirf wahi sections jo hain
@@ -344,8 +366,9 @@ export class WebinarDetail implements OnInit, OnDestroy {
     if (p.aim.length) list.push({ id: 'wd-aim', label: this.text.aimTitle });
     if (p.objectives.length) list.push({ id: 'wd-objectives', label: this.text.objectivesTitle });
     if (p.subjects.length) list.push({ id: 'wd-subjects', label: this.text.subjectsTitle });
-    if (this.trainerParas().length || this.author()) {
-      list.push({ id: 'wd-trainer', label: this.text.trainerTitle });
+    if (p.trainer.length) list.push({ id: 'wd-trainer', label: this.text.trainerTitle });
+    else if (this.author() && this.bioExtra().length) {
+      list.push({ id: 'wd-author', label: this.text.trainerTitle });
     }
     return list;
   });
@@ -427,7 +450,7 @@ export class WebinarDetail implements OnInit, OnDestroy {
             (res.recentArticles ?? []).filter((r) => r.url !== slug).slice(0, this.RECENT_COUNT),
           );
           this.parsed.set(parseWebinarText(a.text ?? ''));
-          this.rawHtml.set(this.prepare(a.text ?? ''));
+          this.rawHtml.set(this.prepare(cleanBody(a.text ?? '')));
           this.isFav.set(!!res.isFavorite);
           this.bookmarkId.set(res.favorite?.id ?? '');
           this.loading.set(false);
@@ -436,7 +459,10 @@ export class WebinarDetail implements OnInit, OnDestroy {
 
           if (this.isBrowser) {
             this.doc.defaultView?.scrollTo(0, 0);
-            setTimeout(() => this.onScroll());
+            setTimeout(() => {
+              this.tagHeadings();
+              this.onScroll();
+            });
           }
         },
         error: () => this.fail(),
@@ -446,6 +472,27 @@ export class WebinarDetail implements OnInit, OnDestroy {
   private fail(): void {
     this.article.set(null);
     this.loading.set(false);
+  }
+
+  // Angular innerHTML se id hata deta hai, isliye headings par id render ke baad lagate hain
+  private tagHeadings(): void {
+    const root = this.bodyEl()?.nativeElement.querySelector('.wd-html');
+    if (!root) return;
+    const ids: Record<SectionKey, string> = {
+      aim: 'wd-aim',
+      objectives: 'wd-objectives',
+      subjects: 'wd-subjects',
+      trainer: 'wd-trainer',
+    };
+    const done = new Set<SectionKey>();
+    root.querySelectorAll('strong, b').forEach((el) => {
+      const txt = (el.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+      const h = HEADINGS.find(([, re]) => re.test(txt));
+      if (h && !done.has(h[0])) {
+        el.id = ids[h[0]];
+        done.add(h[0]);
+      }
+    });
   }
 
   // Fallback HTML me links naye tab me kholna

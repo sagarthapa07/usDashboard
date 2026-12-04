@@ -1,15 +1,24 @@
 import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { AuthTokenResponse, MemberCookie } from '../../datatype';
+import { BehaviorSubject } from 'rxjs';
+import { AuthTokenResponse, MemberCookie, SessionVariable } from '../../datatype';
 import { environment } from '../../environments/environments';
 import { Common } from './common';
 
 const TOKEN_KEY = 'gfu_token';
-const MEMBER_KEY = 'gfu_member'; // { memberId (encrypted), name, email }
+const MEMBER_KEY = 'gfu_member'; // { memberId (encrypted), name, email, planId, platform }
 const USER_KEY = 'gfu_user';
 
 const SESSION_DAYS = 7; // cookie stays this many days (even after JWT expires)
-const NETWORK_ERROR = 'Request did not reach the server (CORS / URL / network).';
+
+// All user-facing messages (English only)
+export const NETWORK_ERROR =
+  'Unable to reach the server. Please check your internet connection and try again.';
+export const TIMEOUT_ERROR = 'The request took too long. Please try again.';
+const BAD_CREDENTIALS = 'Incorrect email or password. Please try again.';
+const TOO_MANY = 'Too many attempts. Please wait a moment and try again.';
+const SERVER_ERROR = 'Something went wrong on our side. Please try again later.';
+const LOGIN_FAILED = 'Unable to sign in. Please try again.';
 
 // User data shown in the topbar
 export interface AuthUser {
@@ -29,9 +38,14 @@ export class Auth {
   private refreshing: Promise<string> | null = null;
   private loggingOut = false;
 
+  // Login: core API. Refresh / revoke: accounts API
   private readonly loginUrl = `${environment.accountsUrl}/authenticate`;
   private readonly refreshUrl = `${environment.accountsUrl}/refresh-token`;
   private readonly revokeUrl = `${environment.accountsUrl}/revoke-token`;
+
+  // Topbar isse user ka naam / plan live sunta hai
+  private userSubject = new BehaviorSubject<AuthUser | null>(null);
+  user$ = this.userSubject.asObservable();
 
   constructor(
     private common: Common,
@@ -43,7 +57,7 @@ export class Auth {
 
   /* ---------- Public ---------- */
 
-  // If the cookie exists, the user is logged in. If not, clear memory too
+  // Cookie hai to user logged in hai. Nahi hai to memory bhi saaf
   isLoggedIn(): boolean {
     if (!this.isBrowser) return !!this.token;
 
@@ -66,12 +80,12 @@ export class Auth {
     return this.user;
   }
 
-  // Member data from cookie: { memberId (encrypted), name, email }
+  // Cookie se member data: { memberId (encrypted), name, email, planId, platform }
   getMember(): MemberCookie | null {
     const c = this.common.getCookie(MEMBER_KEY);
     if (!c) return null;
 
-    // The old cookie was just a string (encrypted key). It should still work
+    // Purani cookie sirf string thi (encrypted key). Wo bhi chalega
     if (typeof c === 'string') {
       return { memberId: c, name: '', email: '', planId: '', platform: '' };
     }
@@ -85,40 +99,60 @@ export class Auth {
     };
   }
 
-  // Encrypted member key (list APIs need this)
+  // Encrypted member key (list APIs ko ye chahiye)
   getMemberKey(): string {
     return this.getMember()?.memberId ?? '';
   }
 
   getMemberId(): number {
-    return 139118;
+    const key = this.getMemberKey();
+    if (!key) return 0;
+
+    // Cookie me plain number ho to seedha wahi
+    if (/^\d+$/.test(key)) return Number(key);
+
+    const plain = this.common.decryptData(key);
+    const id = Number(plain);
+    return plain && Number.isFinite(id) ? id : 0;
   }
 
   getPlanId(): string {
     return this.getMember()?.planId ?? '';
   }
 
-  // "NEW" / "APP" etc. (from cookie). Defaults to NEW if not in cookie
+  // API ko ENCRYPTED planId chahiye. Cookie me plain number ho to encrypt karke do
+  getPlanKey(): string {
+    const p = this.getPlanId();
+    if (!p) return '';
+    return /^\d+$/.test(p) ? (this.common.encryptData1(p) ?? p) : p;
+  }
+
+  // "NEW" / "APP" etc. (cookie se). Cookie me na ho to NEW
   getPlatform(): string {
     return this.getMember()?.platform || 'NEW';
   }
 
-  // Login: sends the encrypted password, saves token + member data in cookie
+  // Login: password encryptData1 (URL-safe, "||" wala) se encrypt hoke jata hai
   async login(email: string, password: string): Promise<void> {
     const encrypted = this.common.encryptData1(password);
-    if (!encrypted) throw new Error('Password encryption failed. Please check environment.cookieKey.');
+    if (!encrypted) throw new Error('Unable to process your password. Please contact support.');
 
-    const res = await this.post(this.loginUrl, {
-      email,
-      password: encrypted,
-      RefURL: '',
-      userIP: '',
-    });
+    let res: AuthTokenResponse;
+    try {
+      res = await this.post(this.loginUrl, {
+        email,
+        password: encrypted,
+        RefURL: '',
+        userIP: '',
+      });
+    } catch (e: any) {
+      throw new Error(this.loginErrorMessage(e));
+    }
 
-    this.saveToken(res);
+    this.saveToken(res, BAD_CREDENTIALS);
   }
 
-  // Get a new token. If multiple calls arrive together, only one request is sent
+  // Naya token lo. Kai calls ek saath aayein to sirf ek request jaati hai
   refresh(): Promise<string> {
     if (!this.refreshing) {
       this.refreshing = this.post(this.refreshUrl)
@@ -128,41 +162,59 @@ export class Auth {
     return this.refreshing;
   }
 
-  // Used by the interceptor (on 401).
-  // Backend rejected refresh -> logout. Network / server error -> no logout.
+  // Interceptor 401 par isse bulata hai
   async refreshSession(): Promise<string> {
     try {
       return await this.refresh();
     } catch (e: any) {
-      console.warn('Refresh failed:', e?.status, e?.message); // debug, remove later
-      const serverDown = e?.message === NETWORK_ERROR || e?.status >= 500;
+      const serverDown =
+        e?.message === NETWORK_ERROR || e?.message === TIMEOUT_ERROR || e?.status >= 500;
       if (!serverDown) await this.logout();
       throw e;
     }
   }
 
-  // Logout: clear everything (all cookies + storage), notify backend, then full reload to login page
   async logout(): Promise<void> {
     if (this.loggingOut) return;
     this.loggingOut = true;
 
-    const jwt = this.token;
-    this.clear();
+    try {
+      const jwt = this.token;
+      this.clear();
 
-    if (this.isBrowser && jwt) {
-      try {
-        await this.post(this.revokeUrl, {}, jwt, 3000);
-      } catch {
-        // continue logout even if revoke fails
+      if (this.isBrowser && jwt) {
+        try {
+          await this.post(this.revokeUrl, {}, jwt, 3000);
+        } catch {
+          // revoke fail ho to bhi logout chalu rakho
+        }
       }
-    }
 
-    if (this.isBrowser) window.location.replace('/login');
+      if (this.isBrowser) window.location.replace('/login');
+    } finally {
+      this.loggingOut = false;
+    }
   }
 
   /* ---------- Private ---------- */
 
-  // All POST calls go through here
+  // Login ke errors ko friendly English message me badlo
+  private loginErrorMessage(e: any): string {
+    const status = e?.status;
+    const msg: string = e?.message ?? '';
+
+    if (msg === NETWORK_ERROR || msg === TIMEOUT_ERROR) return msg;
+
+    if (status === 400 || status === 401 || status === 403) {
+      return msg && !/^HTTP \d+/.test(msg) ? msg : BAD_CREDENTIALS;
+    }
+    if (status === 429) return TOO_MANY;
+    if (status >= 500) return SERVER_ERROR;
+
+    return msg && !/^HTTP \d+/.test(msg) ? msg : LOGIN_FAILED;
+  }
+
+  // Saari POST calls yahin se jaati hain
   private async post(url: string, body?: object, jwt?: string, timeoutMs = 15000): Promise<any> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (jwt) headers['Authorization'] = `Bearer ${jwt}`;
@@ -173,11 +225,12 @@ export class Auth {
         method: 'POST',
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        credentials: 'include', // for the backend's refreshToken cookie
+        credentials: 'include', // backend ki refreshToken cookie ke liye
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
-      throw new Error(NETWORK_ERROR);
+    } catch (e: any) {
+      const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      throw new Error(timedOut ? TIMEOUT_ERROR : NETWORK_ERROR);
     }
 
     const data = await res.json().catch(() => null);
@@ -189,59 +242,68 @@ export class Auth {
     return data;
   }
 
-  // Extract jwt + member + user from the response and save them
-  private saveToken(res: AuthTokenResponse): string {
+  // LOGIN + REFRESH dono ka response: tokenResponse.jwtToken + sessionVariable
+  private saveToken(res: AuthTokenResponse, failMessage = LOGIN_FAILED): string {
     const jwt = res?.tokenResponse?.jwtToken;
-    if (res?.status !== 1 || !jwt) throw new Error(res?.message || 'Login failed');
+    if (res?.status !== 1 || !jwt) throw new Error(res?.message || failMessage);
 
     this.token = jwt;
     this.common.setCookie(TOKEN_KEY, jwt, SESSION_DAYS);
 
-    // If the refresh response has no sessionVariable, don't overwrite the old member/user
-    const session = (res as any).sessionVariable;
-    console.log('[login] sessionVariable:', session);
+    // sessionVariable na ho to purana member/user overwrite mat karo
+    const session = res.sessionVariable;
     this.saveMember(session);
-    this.saveUser(session);
+
+    // Topbar me naam: tokenResponse.firstName (nahi mila to sessionVariable.name)
+    const firstName = (res.tokenResponse as any)?.firstName as string | undefined;
+    this.saveUser(session, firstName);
 
     return jwt;
   }
 
-  // Build member cookie from sessionVariable: memberId (encrypted) + name + email
-  private saveMember(s: any): void {
+  // sessionVariable se member cookie banao: memberId (encrypted) + name + email
+  private saveMember(s?: SessionVariable): void {
     if (!s?.memberId) return;
 
     const raw = String(s.memberId);
     const memberId = /^\d+$/.test(raw) ? (this.common.encryptData1(raw) ?? raw) : raw;
 
-    // If the refresh response has no planId/platform, keep the old cookie values
+    // planId/platform na aaye to purani cookie wali value rakho
     const old = this.getMember();
 
     const member: MemberCookie = {
       memberId,
       name: s.name ?? '',
       email: s.email ?? '',
-      planId: s.planId ?? old?.planId ?? '',
+      planId: s.planId != null ? String(s.planId) : (old?.planId ?? ''),
       platform: s.platform ?? old?.platform ?? '',
     };
     this.common.setCookie(MEMBER_KEY, member, SESSION_DAYS);
   }
 
-  // Build the topbar user from sessionVariable
-  private saveUser(s: any): void {
-    if (!s?.name) return;
+  // Topbar ka user banao aur topbar ko batao
+  private saveUser(s?: SessionVariable, firstName?: string): void {
+    const name = (firstName ?? '').trim() || s?.name || '';
+    if (!name) return;
+
+    const old = this.user;
 
     this.user = {
-      name: s.name,
-      email: s.email ?? '',
-      plan: s.plan ?? '',
-      country: s.country ?? '',
-      expiry: s.expiry ?? '',
-      initials: this.initialsOf(s.name),
+      name,
+      email: s?.email ?? old?.email ?? '',
+      plan: s?.plan ?? old?.plan ?? '',
+      country: s?.country ?? old?.country ?? '',
+      expiry: s?.expiry ?? old?.expiry ?? '',
+      initials: this.initialsOf(name),
     };
 
-    try {
-      localStorage.setItem(USER_KEY, JSON.stringify(this.user));
-    } catch {}
+    if (this.isBrowser) {
+      try {
+        localStorage.setItem(USER_KEY, JSON.stringify(this.user));
+      } catch {}
+    }
+
+    this.userSubject.next(this.user);
   }
 
   // "Sagar Thapa" -> "ST"
@@ -254,10 +316,11 @@ export class Auth {
       .join('');
   }
 
-  // On logout: clear memory + all cookies + localStorage + sessionStorage
+  // Logout: memory + cookies + localStorage + sessionStorage sab saaf
   private clear(): void {
     this.token = null;
     this.user = null;
+    this.userSubject.next(null);
 
     if (this.isBrowser) {
       this.common.deleteAllCookie();
@@ -268,7 +331,7 @@ export class Auth {
     }
   }
 
-  // On page reload, restore token from cookie and user from localStorage
+  // Page reload par cookie se token aur localStorage se user wapas lo
   private restore(): void {
     if (!this.isBrowser) return;
 
@@ -279,7 +342,10 @@ export class Auth {
 
     try {
       const u = localStorage.getItem(USER_KEY);
-      if (u) this.user = JSON.parse(u);
+      if (u) {
+        this.user = JSON.parse(u);
+        this.userSubject.next(this.user);
+      }
     } catch {}
   }
 }
