@@ -66,7 +66,7 @@ import {
   PaymentDetailResponse,
 } from '../../datatype';
 
-import { environment } from '../../environments/environments';
+import { environment } from '../../environments/environment';
 
 @Injectable({
   providedIn: 'root',

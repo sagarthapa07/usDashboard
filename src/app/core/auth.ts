@@ -2,7 +2,7 @@ import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { BehaviorSubject } from 'rxjs';
 import { AuthTokenResponse, MemberCookie, SessionVariable } from '../../datatype';
-import { environment } from '../../environments/environments';
+import { environment } from '../../environments/environment';
 import { Common } from './common';
 
 const TOKEN_KEY = 'gfu_token';
