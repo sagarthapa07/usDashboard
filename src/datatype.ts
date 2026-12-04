@@ -41,7 +41,7 @@ export interface GrantCardData {
   image?: string;
   url?: string;
 }
-export type ResourceType = 'proposal' | 'ebook' | 'article' | 'video' | 'course' ;
+export type ResourceType = 'proposal' | 'ebook' | 'article' | 'video' | 'course';
 
 export interface ResourceData {
   id: number | string;
@@ -181,15 +181,20 @@ export interface PageHeading {
 /* =====================================================
    FOOTER ke types
    ===================================================== */
+export interface FooterLink {
+  label: string;
+  path?: string; // path nahi hai to plain text dikhega
+}
+
 export interface FooterColumn {
   title: string;
-  links: string[];
+  links: FooterLink[];
 }
 
 export interface FooterInfo {
   about: string;
   social: string[];
-  columns: FooterColumn[];
+  columns: FooterColumn[];   // <- changed
   email: string;
   phone: string;
   address: string;
@@ -2674,4 +2679,4 @@ export interface PaymentDetailResponse {
     redirectText: string;
     learnMore: boolean;
   };
-} 
+}

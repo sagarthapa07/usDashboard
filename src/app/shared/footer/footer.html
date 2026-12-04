@@ -1,15 +1,11 @@
 <footer class="ft">
-  <div class="ft-in">
+  <div class="ft-in" [style.--cols]="info.columns.length">
 
     <!-- Brand + about + social -->
     <div class="ft-brand">
-      <div class="ft-logo-row">
-        <span class="ft-logo">{{ brand.logo }}</span>
-        <div>
-          <b>{{ brand.name }}</b>
-          <small>{{ brand.tagline }}</small>
-        </div>
-      </div>
+      <a class="ft-logo-box" routerLink="/dashboard" (click)="scrollTop()" aria-label="GrantsforUS home">
+        <img class="ft-logo" src="/logo/logo.png" [alt]="brand.name" />
+      </a>
       <p>{{ info.about }}</p>
       <div class="ft-social">
         @for (s of info.social; track s) {
@@ -17,37 +13,53 @@
         }
       </div>
     </div>
-<div></div>
+
     <!-- Link columns -->
     @for (col of info.columns; track col.title) {
-      <div class="ft-col">
+      <nav class="ft-col" [attr.aria-label]="col.title">
         <h5>{{ col.title }}</h5>
-        @for (l of col.links; track l) {
-          <a href="#" (click)="$event.preventDefault()">{{ l }}</a>
+        @for (l of col.links; track l.label) {
+          @if (l.path) {
+            <a [routerLink]="l.path" (click)="scrollTop()">{{ l.label }}</a>
+          } @else {
+            <span class="ft-nolink">{{ l.label }}</span>
+          }
         }
-      </div>
+      </nav>
     }
 
     <!-- Contact -->
     <div class="ft-col ft-contact">
       <h5>Contact Us</h5>
       <b>Email</b>
-      <span>{{ info.email }}</span>
+      <a [href]="'mailto:' + info.email">{{ info.email }}</a>
       <b>Phone</b>
-      <span>{{ info.phone }}</span>
+      <a [href]="'tel:' + info.phone">{{ info.phone }}</a>
       <b>Address</b>
       <span>{{ info.address }}</span>
-      <button type="button" class="ft-help">{{ info.helpLabel }}</button>
+      <a
+        class="ft-help"
+        [href]="helpUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {{ info.helpLabel || 'Help Center' }}
+      </a>
     </div>
   </div>
 
   <!-- Bottom bar -->
   <div class="ft-bottom">
     <span>© {{ year }} {{ brand.name }}. All rights reserved.</span>
+
     <div class="ft-legal">
-      @for (l of info.legal; track l) {
-        <a href="#" (click)="$event.preventDefault()">{{ l }}</a>
+      @for (l of legalLinks; track l.url) {
+        <a [href]="l.url" target="_blank" rel="noopener noreferrer">{{ l.label }}</a>
       }
     </div>
+
+    <button type="button" class="ft-top" (click)="scrollTop()" aria-label="Back to top">
+      ↑ Back to top
+    </button>
   </div>
 </footer>

@@ -152,24 +152,37 @@ export class Auth {
     this.saveToken(res, BAD_CREDENTIALS);
   }
 
-  // Naya token lo. Kai calls ek saath aayein to sirf ek request jaati hai
+  // Naya token lo. Ek tab me kai calls aayein to sirf ek request, aur
+  // kai tabs hon to bhi ek time par sirf ek tab refresh karta hai (rotation race se bachne ke liye)
   refresh(): Promise<string> {
     if (!this.refreshing) {
-      this.refreshing = this.post(this.refreshUrl)
-        .then((res) => this.saveToken(res))
-        .finally(() => (this.refreshing = null));
+      this.refreshing = this.refreshWithLock().finally(() => (this.refreshing = null));
     }
     return this.refreshing;
   }
 
   // Interceptor 401 par isse bulata hai
   async refreshSession(): Promise<string> {
+    const startToken: string | null = this.common.getCookie(TOKEN_KEY);
+
     try {
       return await this.refresh();
     } catch (e: any) {
-      const serverDown =
-        e?.message === NETWORK_ERROR || e?.message === TIMEOUT_ERROR || e?.status >= 500;
-      if (!serverDown) await this.logout();
+      // Doosre tab ne pehle hi refresh kar diya? Cookie me naya token hai to wahi use karo
+      const latest: string | null = this.common.getCookie(TOKEN_KEY);
+      if (latest && latest !== startToken) {
+        this.token = latest;
+        return latest;
+      }
+
+      // Logout sirf tab jab server ne clearly bola ho ki session invalid hai:
+      // 400 / 401 / 403, ya 200 ke saath status != 1.
+      // Network, timeout, 429, 404, 5xx par logout NAHI (user ko error milega, session bacha rahega).
+      const status = e?.status;
+      const sessionInvalid =
+        status === 400 || status === 401 || status === 403 || e?.invalidSession === true;
+
+      if (sessionInvalid) await this.logout();
       throw e;
     }
   }
@@ -197,6 +210,27 @@ export class Auth {
   }
 
   /* ---------- Private ---------- */
+
+  // Refresh ek lock ke andar: doosra tab refresh kar chuka ho to wahi token lo, dobara request nahi
+  private async refreshWithLock(): Promise<string> {
+    const startToken: string | null = this.common.getCookie(TOKEN_KEY);
+
+    const run = async (): Promise<string> => {
+      const latest: string | null = this.common.getCookie(TOKEN_KEY);
+      if (latest && latest !== startToken) {
+        this.token = latest;
+        return latest;
+      }
+
+      const res = await this.post(this.refreshUrl);
+      return this.saveToken(res);
+    };
+
+    const locks = this.isBrowser ? (navigator as any)?.locks : null;
+    if (locks?.request) return locks.request('gfu-refresh-token', run);
+
+    return run();
+  }
 
   // Login ke errors ko friendly English message me badlo
   private loginErrorMessage(e: any): string {
@@ -245,7 +279,12 @@ export class Auth {
   // LOGIN + REFRESH dono ka response: tokenResponse.jwtToken + sessionVariable
   private saveToken(res: AuthTokenResponse, failMessage = LOGIN_FAILED): string {
     const jwt = res?.tokenResponse?.jwtToken;
-    if (res?.status !== 1 || !jwt) throw new Error(res?.message || failMessage);
+    if (res?.status !== 1 || !jwt) {
+      // Server ne 200 diya par token nahi diya = session invalid (refreshSession isse logout karega)
+      const err: any = new Error(res?.message || failMessage);
+      err.invalidSession = true;
+      throw err;
+    }
 
     this.token = jwt;
     this.common.setCookie(TOKEN_KEY, jwt, SESSION_DAYS);
