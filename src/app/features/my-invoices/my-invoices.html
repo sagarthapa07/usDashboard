@@ -5,7 +5,7 @@
   </header>
 
   @if (errorMsg() && !loading()) {
-    <p class="inv-error">
+    <p class="inv-error" role="alert">
       <i class="bi bi-exclamation-circle"></i> {{ errorMsg() }}
       <button type="button" class="inv-retry" (click)="load()">Retry</button>
     </p>
@@ -17,7 +17,7 @@
         <thead>
           <tr>
             @for (col of columns; track col) {
-              <th>{{ col }}</th>
+              <th scope="col">{{ col }}</th>
             }
           </tr>
         </thead>
@@ -27,18 +27,21 @@
             <tr>
               <td class="inv-empty" [attr.colspan]="columns.length">Loading your invoices...</td>
             </tr>
-          } @else {
-            @for (item of sortedInvoices(); track item.id) {
+          } @else if (!errorMsg()) {
+            @for (item of sortedInvoices(); track item.recordId) {
               <tr>
                 <td class="inv-id" [attr.data-label]="columns[0]">
                   <a class="inv-link" [routerLink]="['/invoice', item.recordId]">{{ item.id }}</a>
                 </td>
-                <td [attr.data-label]="columns[1]">{{ item.date | date: 'MMMM d, y' }}</td>
+                <td [attr.data-label]="columns[1]">
+                  {{ item.date ? (item.date | date: 'MMMM d, y') : '—' }}
+                </td>
                 <td [attr.data-label]="columns[2]">{{ item.plan }}</td>
                 <td [attr.data-label]="columns[3]">{{ item.net }}</td>
-                <td [attr.data-label]="columns[4]">Paid via {{ item.via }}</td>
+                <td [attr.data-label]="columns[4]">{{ item.via }}</td>
                 <td [attr.data-label]="columns[5]">
-                  {{ item.dur }} · until {{ item.end | date: 'MMMM d, y' }}
+                  {{ item.dur }}
+                  @if (item.end) { · until {{ item.end | date: 'MMMM d, y' }} }
                 </td>
                 <td [attr.data-label]="columns[6]">
                   <span class="inv-st-wrap">

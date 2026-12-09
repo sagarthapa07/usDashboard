@@ -17,7 +17,6 @@
         <small>in your list</small>
       </div>
     </div>
-
     <div class="stat">
       <span class="num">{{ grantCount }}</span>
       <div>
@@ -25,7 +24,6 @@
         <small>saved by you</small>
       </div>
     </div>
-
     <div class="stat dark">
       <span class="num">{{ typeNames.length }}</span>
       <div>
@@ -37,7 +35,6 @@
 
   <!-- ================= PANEL ================= -->
   <div class="panel">
-    <!-- toolbar -->
     <div class="toolbar">
       <div class="search">
         <i class="bi bi-search"></i>
@@ -46,14 +43,13 @@
           name="kw"
           [(ngModel)]="keyword"
           placeholder="Search saved grants by title..."
+          aria-label="Search saved grants"
           autocomplete="off"
         />
       </div>
 
       <div class="seg">
-        <button type="button" [class.active]="filter === 'all'" (click)="setFilter('all')">
-          All
-        </button>
+        <button type="button" [class.active]="filter === 'all'" (click)="setFilter('all')">All</button>
         @for (t of typeNames; track t) {
           <button type="button" [class.active]="filter === t" (click)="setFilter(t)">
             {{ t }} ({{ countOf(t) }})
@@ -72,23 +68,20 @@
     </div>
 
     @if (loading) {
-      <!-- ================= LOADING ================= -->
-      <div class="state">
+      <div class="state" aria-live="polite">
         <i class="bi bi-arrow-repeat spin"></i>
         <p>Loading your saved grants…</p>
       </div>
     } @else if (failed) {
-      <!-- ================= ERROR ================= -->
-      <div class="state">
+      <div class="state" role="alert">
         <i class="bi bi-exclamation-circle"></i>
-        <h3>Something went wrong</h3>
+        <h3>Could not load saved grants</h3>
         <p>{{ errorText }}</p>
         <button type="button" class="btn-primary" (click)="load()">Try again</button>
       </div>
     } @else {
       <p class="count">Showing {{ filtered.length }} of {{ totalCount }} saved items</p>
 
-      <!-- ================= LIST ================= -->
       <div class="list">
         @for (g of filtered; track g.id) {
           <article class="item">
@@ -101,10 +94,9 @@
             </div>
 
             <div class="info">
-              <h3 (click)="viewGrant(g)" tabindex="0" (keydown.enter)="viewGrant(g)">
+              <h3 (click)="viewGrant(g)" tabindex="0" role="button" (keydown.enter)="viewGrant(g)">
                 {{ g.title }}
               </h3>
-
               <div class="meta">
                 <span class="tag">{{ g.recordType }}</span>
                 @if (g.domain) {

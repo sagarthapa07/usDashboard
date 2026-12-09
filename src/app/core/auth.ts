@@ -1,7 +1,7 @@
 import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { BehaviorSubject } from 'rxjs';
-import { AuthTokenResponse, MemberCookie, SessionVariable } from '../../datatype';
+import { MemberCookie, SessionVariable } from '../../datatype';
 import { environment } from '../../environments/environment';
 import { Common } from './common';
 
@@ -11,12 +11,15 @@ const USER_KEY = 'gfu_user';
 const LAST_LOGOUT_KEY = 'gfu_last_logout'; // DEBUG: logout ka reason yahan save hota hai
 
 const SESSION_DAYS = 7; // cookie stays this many days (even after JWT expires)
+const REFRESH_SKEW_SEC = 30; // JWT expire hone se itne second pehle refresh
 
 // DEBUG: production me false rakho. Console logs sirf tab chalenge jab true ho.
-const DEBUG_AUTH = false;
+const DEBUG_AUTH = true;
 
-// DEBUG: true karoge to logout se pehle `debugger` se page ruk jayega (sirf DEBUG_AUTH true ho tab).
-const BREAK_ON_LOGOUT = false;
+// DEBUG: true hai to logout se pehle `debugger` se page ruk jayega (DevTools khula hona chahiye).
+const BREAK_ON_LOGOUT = true;
+
+const CLIENT_IP = ''; // API ko clientIP chahiye, abhi khali bhej rahe hain
 
 // All user-facing messages (English only)
 export const NETWORK_ERROR =
@@ -39,6 +42,15 @@ export interface AuthUser {
   expiry: string;
 }
 
+// AuthenticateMember API ka response
+interface MemberLoginResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  memberSessionData: SessionVariable | null;
+  jwtToken: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Auth {
   private isBrowser: boolean;
@@ -47,8 +59,8 @@ export class Auth {
   private refreshing: Promise<string> | null = null;
   private loggingOut = false;
 
-  // Login / refresh / revoke: accounts API
-  private readonly loginUrl = `${environment.accountsUrl}/authenticate`;
+  // Login: web API | Refresh + Revoke (logout): accounts API
+  private readonly loginUrl = `${environment.web}/Member/AuthenticateMember`;
   private readonly refreshUrl = `${environment.accountsUrl}/refresh-token`;
   private readonly revokeUrl = `${environment.accountsUrl}/revoke-token`;
 
@@ -74,6 +86,15 @@ export class Auth {
     console.log(`%c[AUTH] ${tag}`, 'color:#2563eb;font-weight:bold', data ?? '');
   }
 
+  // Interceptor refresh ke baad bhi 401 mile to yahan report karta hai
+  report401(url: string, detail?: unknown): void {
+    this.dbg('401 refresh ke BAAD bhi aaya (logout nahi kiya)', {
+      url,
+      detail,
+      jwt: this.jwtInfo(this.common.getCookie(TOKEN_KEY)),
+    });
+  }
+
   // JWT ke andar se expiry nikalo (kitne second bache the)
   private jwtInfo(token: string | null): any {
     if (!token) return 'no token';
@@ -90,7 +111,25 @@ export class Auth {
     }
   }
 
-  // Logout se theek pehle: console me poori detail (+ optional debugger)
+  // JWT ke andar se exp (milliseconds) nikalo
+  private jwtExpMs(token: string | null): number | null {
+    if (!token) return null;
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Token expire ho chuka hai ya hone wala hai?
+  private isExpiring(token: string | null, skewSec = REFRESH_SKEW_SEC): boolean {
+    const expMs = this.jwtExpMs(token);
+    if (!expMs) return false;
+    return expMs - Date.now() <= skewSec * 1000;
+  }
+
+  // Logout se theek pehle: console me poori detail + debugger
   private breakOnLogout(reason: string, detail?: unknown): void {
     if (!DEBUG_AUTH || !this.isBrowser) return;
 
@@ -118,6 +157,17 @@ export class Auth {
     }
   }
 
+  // Reason ko localStorage me rakho, taaki redirect ke baad login page par dikh sake
+  private rememberLogout(reason: string, detail?: unknown): void {
+    if (!DEBUG_AUTH || !this.isBrowser) return;
+    try {
+      localStorage.setItem(
+        LAST_LOGOUT_KEY,
+        JSON.stringify({ reason, detail, at: new Date().toLocaleString() }),
+      );
+    } catch {}
+  }
+
   // Login page par pichle logout ka reason dikhao (redirect ke baad console clear ho jata hai)
   private showLastLogout(): void {
     if (!DEBUG_AUTH || !this.isBrowser) return;
@@ -137,12 +187,16 @@ export class Auth {
 
     const saved: string | null = this.common.getCookie(TOKEN_KEY);
     if (!saved) {
-      // DEBUG: memory me token tha par cookie gayab = cookie delete/expire ho gayi
-      if (this.token) {
-        this.dbg('COOKIE GAYAB hui (memory me token tha)', {
+      // Memory me token tha par cookie gayab = cookie delete/expire ho gayi.
+      // Ye bhi ek tarah ka logout hai, isliye debugger yahan bhi hit hoga.
+      if (this.token && !this.loggingOut) {
+        const reason = 'COOKIE GAYAB (memory me token tha)';
+        const detail = {
           jwtInMemory: this.jwtInfo(this.token),
           hint: 'Doosre tab ne logout kiya, ya cookie domain/expiry ka issue',
-        });
+        };
+        this.breakOnLogout(reason, detail);
+        this.rememberLogout(reason, detail);
       }
       this.token = null;
       this.user = null;
@@ -155,6 +209,20 @@ export class Auth {
 
   getToken(): string | null {
     return this.isLoggedIn() ? this.token : null;
+  }
+
+  // Interceptor request se pehle isse bulata hai
+  async getFreshToken(): Promise<string | null> {
+    const token = this.getToken();
+    if (!token) return null;
+    if (!this.isExpiring(token)) return token;
+
+    this.dbg('Token expire hone wala hai, request se pehle refresh', this.jwtInfo(token));
+    try {
+      return await this.refreshSession(token);
+    } catch {
+      return this.getToken();
+    }
   }
 
   getUser(): AuthUser | null {
@@ -213,48 +281,54 @@ export class Auth {
     return this.getMember()?.platform || 'NEW';
   }
 
-  // Login: password encryptData1 (URL-safe, "||" wala) se encrypt hoke jata hai
+  // Login: password encryptData (normal base64) se encrypt hoke jata hai
   async login(email: string, password: string): Promise<void> {
-    const encrypted = this.common.encryptData1(password);
+    const encrypted = this.common.encryptData(password);
     if (!encrypted) throw new Error('Unable to process your password. Please contact support.');
 
-    let res: AuthTokenResponse;
+    let res: MemberLoginResponse;
     try {
       res = await this.post(this.loginUrl, {
-        email,
+        emailId: email,
         password: encrypted,
-        RefURL: '',
-        userIP: '',
+        clientIP: CLIENT_IP,
       });
     } catch (e: any) {
       throw new Error(this.loginErrorMessage(e));
     }
 
-    this.saveToken(res, BAD_CREDENTIALS);
+    this.saveLogin(res);
     this.dbg('LOGIN OK', { jwt: this.jwtInfo(this.token) });
   }
 
-  // Naya token lo. Ek tab me kai calls aayein to sirf ek request, aur
-  // kai tabs hon to bhi ek time par sirf ek tab refresh karta hai (rotation race se bachne ke liye)
-  refresh(): Promise<string> {
+  // Naya token lo (ek time par ek hi request)
+  refresh(startToken?: string | null): Promise<string> {
     if (!this.refreshing) {
-      this.refreshing = this.refreshWithLock().finally(() => (this.refreshing = null));
+      this.refreshing = this.refreshWithLock(startToken ?? this.common.getCookie(TOKEN_KEY)).finally(
+        () => (this.refreshing = null),
+      );
     }
     return this.refreshing;
   }
 
-  // Interceptor 401 par isse bulata hai
-  async refreshSession(): Promise<string> {
-    const startToken: string | null = this.common.getCookie(TOKEN_KEY);
+  // Interceptor 401 par (ya expire hone se pehle) isse bulata hai
+  async refreshSession(usedToken?: string | null): Promise<string> {
+    const startToken: string | null = usedToken ?? this.common.getCookie(TOKEN_KEY);
 
-    this.dbg('REFRESH START (401 aaya)', { jwtBeforeRefresh: this.jwtInfo(startToken) });
+    const current: string | null = this.common.getCookie(TOKEN_KEY);
+    if (current && startToken && current !== startToken) {
+      this.dbg('Refresh ki zarurat nahi, cookie me naya token already hai');
+      this.token = current;
+      return current;
+    }
+
+    this.dbg('REFRESH START', { jwtBeforeRefresh: this.jwtInfo(startToken) });
 
     try {
-      const jwt = await this.refresh();
+      const jwt = await this.refresh(startToken);
       this.dbg('REFRESH OK', { newJwt: this.jwtInfo(jwt) });
       return jwt;
     } catch (e: any) {
-      // Doosre tab ne pehle hi refresh kar diya? Cookie me naya token hai to wahi use karo
       const latest: string | null = this.common.getCookie(TOKEN_KEY);
       if (latest && latest !== startToken) {
         this.dbg('REFRESH fail, par doosre tab ne naya token daal diya - wahi use kiya');
@@ -262,9 +336,7 @@ export class Auth {
         return latest;
       }
 
-      // Logout sirf tab jab server ne clearly bola ho ki session invalid hai:
-      // 400 / 401 / 403, ya 200 ke saath status != 1.
-      // Network, timeout, 429, 404, 5xx par logout NAHI (user ko error milega, session bacha rahega).
+      // Logout sirf tab jab server ne clearly bola ho ki session invalid hai
       const status = e?.status;
       const sessionInvalid =
         status === 400 || status === 401 || status === 403 || e?.invalidSession === true;
@@ -273,18 +345,17 @@ export class Auth {
         httpStatus: status,
         message: e?.message,
         invalidSession: e?.invalidSession === true,
-        serverResponse: e?.serverRes, // 200 + status!=1 case me server ka poora response
+        serverResponse: e?.serverRes,
         errorName: e?.name,
       };
 
       if (sessionInvalid) {
         const why =
           e?.invalidSession === true
-            ? 'REFRESH: server ne 200 diya par status!=1 ya jwtToken missing'
+            ? 'REFRESH: server ne 200 diya par success nahi ya jwtToken missing'
             : `REFRESH: server ne HTTP ${status} diya`;
         await this.logout(why, detail);
       } else {
-        // Logout nahi hoga, par pata to chale kya hua
         this.dbg('REFRESH FAIL par logout NAHI (network/timeout/5xx/429)', detail);
       }
       throw e;
@@ -297,21 +368,14 @@ export class Auth {
     this.loggingOut = true;
 
     try {
-      // DEBUG: clear() se pehle, taaki cookies/token ki state dikhe
+      // DEBUG: clear() se pehle, taaki cookies/token ki state dikhe. Yahin debugger rukega.
       this.breakOnLogout(reason, detail);
 
       const jwt = this.token;
       this.clear();
 
-      // DEBUG: clear() ne localStorage saaf kar diya, isliye uske BAAD reason save karo
-      if (DEBUG_AUTH && this.isBrowser) {
-        try {
-          localStorage.setItem(
-            LAST_LOGOUT_KEY,
-            JSON.stringify({ reason, detail, at: new Date().toLocaleString() }),
-          );
-        } catch {}
-      }
+      // clear() ne localStorage saaf kar diya, isliye uske BAAD reason save karo
+      this.rememberLogout(reason, detail);
 
       if (this.isBrowser && jwt) {
         try {
@@ -323,16 +387,16 @@ export class Auth {
 
       if (this.isBrowser) window.location.replace('/login');
     } finally {
-      this.loggingOut = false;
+      // Browser me page redirect ho raha hai, flag true hi rehne do
+      // (warna ek saath aayi kai 401 requests se logout/debugger baar baar chalta hai)
+      if (!this.isBrowser) this.loggingOut = false;
     }
   }
 
   /* ---------- Private ---------- */
 
-  // Refresh ek lock ke andar: doosra tab refresh kar chuka ho to wahi token lo, dobara request nahi
-  private async refreshWithLock(): Promise<string> {
-    const startToken: string | null = this.common.getCookie(TOKEN_KEY);
-
+  // Refresh ek lock ke andar (multiple tabs ek saath refresh na karein)
+  private async refreshWithLock(startToken: string | null): Promise<string> {
     const run = async (): Promise<string> => {
       const latest: string | null = this.common.getCookie(TOKEN_KEY);
       if (latest && latest !== startToken) {
@@ -341,12 +405,13 @@ export class Auth {
         return latest;
       }
 
-      this.dbg('refresh-token API call ja rahi hai');
-      const res = await this.post(this.refreshUrl);
+      this.dbg('refresh-token API call ja rahi hai', this.refreshUrl);
+      const res = await this.post(this.refreshUrl, {}, startToken ?? undefined);
       this.dbg('refresh-token API response', {
         status: res?.status,
+        successCode: res?.successCode,
         message: res?.message,
-        hasJwt: !!res?.tokenResponse?.jwtToken,
+        hasJwt: !!(res?.jwtToken ?? res?.tokenResponse?.jwtToken),
       });
       return this.saveToken(res);
     };
@@ -384,7 +449,7 @@ export class Auth {
         method: 'POST',
         headers,
         body: body ? JSON.stringify(body) : undefined,
-        credentials: 'include', // backend ki refreshToken cookie ke liye
+        credentials: 'include',
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e: any) {
@@ -404,23 +469,39 @@ export class Auth {
     return data;
   }
 
-  // LOGIN + REFRESH dono ka response: tokenResponse.jwtToken + sessionVariable
-  private saveToken(res: AuthTokenResponse, failMessage = LOGIN_FAILED): string {
-    const jwt = res?.tokenResponse?.jwtToken;
-    if (res?.status !== 1 || !jwt) {
-      // Server ne 200 diya par token nahi diya = session invalid (refreshSession isse logout karega)
+  // LOGIN response: successCode + jwtToken + memberSessionData
+  private saveLogin(res: MemberLoginResponse): string {
+    const jwt = res?.jwtToken;
+    if (res?.successCode !== 1 || !jwt) {
+      // Galat email/password ya server ne token nahi diya
+      throw new Error(res?.message || BAD_CREDENTIALS);
+    }
+    return this.persistSession(jwt, res.memberSessionData ?? undefined);
+  }
+
+  // Refresh response save karna
+  private saveToken(res: any, failMessage = LOGIN_FAILED): string {
+    const jwt: string | undefined = res?.jwtToken ?? res?.tokenResponse?.jwtToken;
+    const ok = res?.successCode === 1 || res?.status === 1 || res?.status === 200;
+
+    if (!ok || !jwt) {
       const err: any = new Error(res?.message || failMessage);
       err.invalidSession = true;
-      err.serverRes = res; // DEBUG: server ne exactly kya bheja
+      err.serverRes = res;
       throw err;
     }
 
+    const session: SessionVariable | undefined = res?.memberSessionData ?? res?.sessionVariable;
+    const firstName = res?.tokenResponse?.firstName as string | undefined;
+    return this.persistSession(jwt, session ?? undefined, firstName);
+  }
+
+  // Token cookie, member cookie, topbar user save karo
+  private persistSession(jwt: string, session?: SessionVariable, firstName?: string): string {
     this.token = jwt;
     this.common.setCookie(TOKEN_KEY, jwt, SESSION_DAYS);
 
-    // Cookie sach me save hui ya nahi (domain galat / cookies blocked / size zyada).
-    // Na hui to chupchap login-loop hota, isliye yahan saaf error do.
-    // invalidSession set nahi kiya, taaki refresh ke time is wajah se logout na ho.
+    // Cookie sach me save hui ya nahi. Na hui to chupchap login-loop hota.
     if (this.isBrowser && !this.common.getCookie(TOKEN_KEY)) {
       this.dbg('COOKIE SAVE NAHI HUI', {
         hint: 'environment.domain check karo (sirf hostname), ya browser me cookies blocked hain',
@@ -430,18 +511,14 @@ export class Auth {
       throw new Error(COOKIE_BLOCKED);
     }
 
-    // sessionVariable na ho to purana member/user overwrite mat karo
-    const session = res.sessionVariable;
+    // session na ho to purana member/user overwrite mat karo
     this.saveMember(session);
-
-    // Topbar me naam: tokenResponse.firstName (nahi mila to sessionVariable.name)
-    const firstName = (res.tokenResponse as any)?.firstName as string | undefined;
     this.saveUser(session, firstName);
 
     return jwt;
   }
 
-  // sessionVariable se member cookie banao: memberId (encrypted) + name + email
+  // session se member cookie banao: memberId (encrypted) + name + email
   private saveMember(s?: SessionVariable): void {
     if (!s?.memberId) return;
 

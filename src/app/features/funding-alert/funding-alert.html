@@ -30,6 +30,13 @@
     <button class="btn" type="button" (click)="openTutorial()">{{ text.tutorialBtn }}</button>
   </section>
 
+  <!-- Authentication errors cannot be solved by changing the API response mapping. -->
+  <div class="fa-no" *ngIf="hasAuthorizationError" role="alert">
+    <strong>401 Unauthorized:</strong> The server did not accept your login credentials.
+    Sign in again, then click Retry. If it continues, check the API's Cookie/Authorization headers.
+    <button class="btn o" type="button" [disabled]="saving" (click)="retryLoad()">Retry</button>
+  </div>
+
   <!-- ========== SUMMARY CARDS ========== -->
   <div class="fa-sum">
     <div class="fa-st">
@@ -51,16 +58,14 @@
     </div>
   </div>
 
-  <!-- ========== PICKERS (States + Thematic areas) ========== -->
+  <!-- ========== PICKERS ========== -->
   <div class="fa-g">
     <section class="fa-c" *ngFor="let s of sections; trackBy: trackByKey">
-      <!-- Header -->
       <div class="fa-ph">
         <span class="fa-pi"><i class="bi" [ngClass]="s.cfg.icon"></i></span>
         <h2>{{ s.cfg.title }}</h2>
       </div>
 
-      <!-- Search -->
       <label class="fa-bx">
         <i class="bi bi-search"></i>
         <input
@@ -74,8 +79,12 @@
         />
       </label>
 
-      <!-- Checkbox list (scrollable) -->
-      <div class="fa-list" role="gr oup" [attr.aria-label]="s.cfg.title">
+      <!-- If the complete master catalog fails, saved selections still appear below. -->
+      <div class="fa-no" *ngIf="s.loadError && !s.authError" role="status">
+        Could not load all data for this section. Retry after checking the API response.
+      </div>
+
+      <div class="fa-list" role="group" [attr.aria-label]="s.cfg.title">
         <div class="fa-no" *ngIf="s.loading">Loading…</div>
 
         <label
@@ -83,7 +92,7 @@
           *ngFor="let o of s.view; trackBy: trackByName"
           [class.ds]="!isSelected(s, o) && isFull(s)"
         >
-          <input type="checkbox" [checked]="isSelected(s, o)" (change)="toggle(s, o, $event)" />
+          <input type="checkbox" [checked]="isSelected(s, o)" [disabled]="saving || s.authError || s.savedLoadFailed" (change)="toggle(s, o, $event)" />
           <span class="fa-cb"></span>
           <span class="fa-lb">{{ o }}</span>
         </label>
@@ -101,10 +110,10 @@
           <span>
             Selected: <b>{{ s.draft.length }}</b> of {{ max }} {{ s.cfg.noun }}
             <ng-container *ngIf="isFull(s)">
-              · <span class="fa-lim">Limit reached</span></ng-container
-            >
+              · <span class="fa-lim">Limit reached</span>
+            </ng-container>
           </span>
-          <button class="fa-clr" type="button" [disabled]="!s.draft.length" (click)="clearAll(s)">
+          <button class="fa-clr" type="button" [disabled]="!s.draft.length || saving || s.authError || s.savedLoadFailed" (click)="clearAll(s)">
             Clear all
           </button>
         </div>
@@ -112,11 +121,10 @@
         <div class="fa-ch" aria-live="polite">
           <span class="fa-chip" *ngFor="let v of s.draft; trackBy: trackByName">
             {{ v }}
-            <button type="button" [attr.aria-label]="'Remove ' + v" (click)="toggle(s, v)">
+            <button type="button" [disabled]="saving || s.authError || s.savedLoadFailed" [attr.aria-label]="'Remove ' + v" (click)="toggle(s, v)">
               ×
             </button>
           </span>
-
           <div class="fa-em" *ngIf="!s.draft.length">{{ s.cfg.emptyText }}</div>
         </div>
       </div>
@@ -141,11 +149,9 @@
     <span>{{ text.unsaved }}</span>
     <span class="fa-sv-btns">
       <button class="btn o" type="button" [disabled]="saving" (click)="discard()">Discard</button>
-      <button class="btn" type="button" [disabled]="saving" (click)="save()">
+      <button class="btn" type="button" [disabled]="cannotSave" (click)="save()">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </button>
     </span>
   </div>
 </div>
-
-  

@@ -42,7 +42,6 @@ import {
   fmt,
   friendlyUrl,
   mapDetail,
-  mapGrantToCard,
   maxAmount,
   parse,
   todayStr,
@@ -51,6 +50,13 @@ import { Pagination } from '../../shared/pagination/pagination';
 import { Buttons } from '../../shared/buttons/buttons';
 import { DatePicker } from '../../shared/date-picker/date-picker';
 import { NotiPopupService } from '../../core/notipopup';
+
+// Naye API ko ye platform / viewType chahiye
+const API_PLATFORM = 'US-DASHBOARD';
+const API_VIEW_TYPE = 'Local';
+
+// Post date ke itne din ke andar ho to "NEW" badge
+const NEW_DAYS = 7;
 
 @Component({
   selector: 'app-deadline-calendar',
@@ -74,8 +80,21 @@ export class DeadlineCalendar implements OnInit {
   private readonly userIp = '115.247.76.82';
 
   // Cookie se ek baar (ngOnInit me) padhte hain, template ke har change detection me nahi
-  private memberId = 0; // numeric id -> detail + bookmark API
-  private memberKey = ''; // encrypted key -> list API
+  private memberId = 0; // numeric id -> list + detail + bookmark API
+  private memberKey = ''; // encrypted key (sirf memberId resolve karne ke fallback me kaam aata hai)
+
+  private readonly tones = [
+    'blue',
+    'red',
+    'indigo',
+    'gold',
+    'pink',
+    'slate',
+    'green',
+    'purple',
+    'teal',
+    'orange',
+  ];
 
   /* =====================================================
      STATIC DATA
@@ -177,7 +196,6 @@ export class DeadlineCalendar implements OnInit {
       this.memberKey = this.auth.getMemberKey();
 
       // memberId pehle resolve hoga, phir list load
-      // (taaki detail / favorite-sync API ko sahi memberId jaye aur Saved status sahi aaye)
       this.resolveMemberId()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.loadGrants());
@@ -209,7 +227,71 @@ export class DeadlineCalendar implements OnInit {
   }
 
   /* =====================================================
+     NAYE API KA RESPONSE -> CARD
+     Response item: grantIndex, grantTitle, postDate, deadLineDate, grantType,
+     grantSize, donorAgency, grantLogoImage, shortIntro, friendlyUrltext
+     ===================================================== */
+  private p2(n: number): string {
+    return n < 10 ? '0' + n : '' + n;
+  }
+
+  // "December 09, 2026" -> "2026-12-09". Galat ho to ''
+  private toIso(v: unknown): string {
+    const d = new Date(String(v ?? '').trim());
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${this.p2(d.getMonth() + 1)}-${this.p2(d.getDate())}`;
+  }
+
+  private isRecent(iso: string): boolean {
+    if (!iso) return false;
+    const ms = Date.now() - new Date(iso).getTime();
+    return !isNaN(ms) && ms >= 0 && ms <= NEW_DAYS * 86400000;
+  }
+
+  // String id se stable colour (har baar same grant ka same colour)
+  private toneFor(key: string): string {
+    let h = 0;
+    for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return this.tones[h % this.tones.length];
+  }
+
+  // "Title (Texas)" / "Title - Connecticut" se state nikalo, warna USA
+  private stateFromTitle(title: string): string {
+    const m =
+      title.match(/\(([^)]+)\)\s*$/) ??
+      title.match(/\s(?:in|-)\s+([A-Z][A-Za-z ]+?)(?:\s+\d{4})?$/);
+    return m ? m[1].trim() : 'USA';
+  }
+
+  private mapCard(r: any): GrantCardData {
+    const posted = this.toIso(r.postDate);
+    const title = String(r.grantTitle ?? '').trim();
+    const type = String(r.grantType ?? 'Grant').trim() || 'Grant';
+
+    return {
+      id: r.grantIndex,
+      title,
+      url: r.friendlyUrltext ?? '',
+      deadline: this.toIso(r.deadLineDate),
+      posted,
+      donor: String(r.donorAgency ?? '').trim(),
+      amount: r.grantSize ?? '',
+      type,
+      category: type,
+      state: this.stateFromTitle(title),
+      description: String(r.shortIntro ?? '').trim(),
+      image: r.grantLogoImage ?? '',
+      isNew: this.isRecent(posted),
+      isFav: false,
+      icon: 'bi-geo-alt',
+      tone: this.toneFor(String(r.grantIndex)),
+    } as unknown as GrantCardData;
+  }
+
+  /* =====================================================
      LIST API
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, dateVal:"20261209" }
+     Response: { successCode: 1, result: { item1: [...grants], item2: total } }
      ===================================================== */
   loadGrants(): void {
     this.listSub?.unsubscribe();
@@ -223,38 +305,59 @@ export class DeadlineCalendar implements OnInit {
 
     const date = this.selectedDate;
 
-    this.listSub = this.api
-      .getCalendarGrants({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        countries: [{ id: 230, name: 'United States' }],
-        dateVal: date.replace(/-/g, ''), // "2026-11-17" -> "20261117"
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.listSub = this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) => {
+          const payload: any = {
+            pageIndex: this.currentPage,
+            pageSize: this.pageSize,
+            memberId: memberId ? String(memberId) : '',
+            Platform: API_PLATFORM,
+            UserIP: this.userIp,
+            ViewType: API_VIEW_TYPE,
+            dateVal: date.replace(/-/g, ''), // "2026-11-17" -> "20261117"
+          };
+          return this.api.getCalendarGrants(payload);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
-        next: (res) => {
+        next: (res: any) => {
           // Beech me user ne dusra din chun liya to ye response ignore
           if (date !== this.selectedDate) return;
 
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+          if (res?.successCode !== 1) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          // Is API me data "result" ke andar hai (seedha aaye to wo bhi chalega)
+          const body = res?.result ?? res;
+          const list: any[] = body?.item1 ?? [];
+
+          this.cards = list.map((r) => {
+            const card = this.mapCard(r);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          // 1 page ho to asli count dikhao, warna "Showing 3 of 12" aata tha
-          const pages = res.pageCount ?? 0;
-          this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(body?.item2) || 0;
           this.loading = false;
 
           // Naye page / din par pehli grant select
           this.selectedId = this.pagedCards[0]?.id ?? null;
           this.detail = null;
+          this.detailError = false;
+          this.detailErrMsg = '';
           this.detailOpen = false;
           if (this.viewMode !== 'grid') {
             // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
@@ -502,7 +605,7 @@ export class DeadlineCalendar implements OnInit {
             ? this.api.addBookmark({
                 memberId,
                 bookmarkId: 0,
-                referenceId: Number(g.id),
+                referenceId: Number(g.id), // g.id = grantIndex
                 recordType: 'Funding opportunity',
               })
             : of(null),
@@ -686,7 +789,6 @@ export class DeadlineCalendar implements OnInit {
         case 'title':
           return a.title.localeCompare(b.title);
         default:
-          // string compare ki jagah date compare (format kuch bhi ho)
           return (Date.parse(b.posted ?? '') || 0) - (Date.parse(a.posted ?? '') || 0);
       }
     });

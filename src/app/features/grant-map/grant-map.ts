@@ -12,11 +12,57 @@ const AVG_FUNDING = 260_000; // static: ek grant ka average (total funding dikha
 
 // Static grants count (baad me API se aaye to bas ye object badal do)
 const COUNTS: Record<string, number> = {
-  AL: 213, AK: 117, AZ: 54, AR: 219, CA: 183, CO: 227, CT: 32, DE: 29, DC: 38, FL: 205, GA: 475,
-  HI: 24, ID: 188, IL: 262, IN: 220, IA: 333, KS: 335, KY: 311, LA: 184, ME: 77, MD: 42, MA: 95,
-  MI: 257, MN: 264, MS: 250, MO: 316, MT: 220, NE: 296, NV: 52, NH: 75, NJ: 88, NM: 126, NY: 244,
-  NC: 323, ND: 156, OH: 287, OK: 275, OR: 136, PA: 195, RI: 41, SC: 116, SD: 216, TN: 311, TX: 766,
-  UT: 115, VT: 49, VA: 412, WA: 126, WV: 196, WI: 289, WY: 95,
+  AL: 213,
+  AK: 117,
+  AZ: 54,
+  AR: 219,
+  CA: 183,
+  CO: 227,
+  CT: 32,
+  DE: 29,
+  DC: 38,
+  FL: 205,
+  GA: 475,
+  HI: 24,
+  ID: 188,
+  IL: 262,
+  IN: 220,
+  IA: 333,
+  KS: 335,
+  KY: 311,
+  LA: 184,
+  ME: 77,
+  MD: 42,
+  MA: 95,
+  MI: 257,
+  MN: 264,
+  MS: 250,
+  MO: 316,
+  MT: 220,
+  NE: 296,
+  NV: 52,
+  NH: 75,
+  NJ: 88,
+  NM: 126,
+  NY: 244,
+  NC: 323,
+  ND: 156,
+  OH: 287,
+  OK: 275,
+  OR: 136,
+  PA: 195,
+  RI: 41,
+  SC: 116,
+  SD: 216,
+  TN: 311,
+  TX: 766,
+  UT: 115,
+  VT: 49,
+  VA: 412,
+  WA: 126,
+  WV: 196,
+  WI: 289,
+  WY: 95,
 };
 
 // Light -> dark blue (kam grants -> zyada grants)
@@ -140,7 +186,9 @@ export class GrantMap {
   viewGrants(): void {
     const s = this.selected();
     if (!s) return;
-    this.router.navigate([DETAIL_ROUTE], { queryParams: { state: s.name } });
+    this.router.navigate([DETAIL_ROUTE], {
+      queryParams: { state: s.name },
+    });
   }
 
   /* ----- Tooltip ----- */

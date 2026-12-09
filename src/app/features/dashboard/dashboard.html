@@ -27,7 +27,12 @@
           <span class="hero-pop">Popular:</span>
           @for (t of topics; track t) {
             @if (t !== 'All') {
-              <button type="button" class="chip" [class.on]="activeChip() === t" (click)="pickTopic(t)">
+              <button
+                type="button"
+                class="chip"
+                [class.on]="activeChip() === t"
+                (click)="pickTopic(t)"
+              >
                 {{ t }}
               </button>
             }
@@ -47,7 +52,9 @@
         <span class="spark s4"></span>
         <span class="robot"><i class="bi bi-robot"></i></span>
         <span class="float f-match"><i class="bi bi-check-circle-fill"></i> Smart Match</span>
-        <span class="float f-fast"><i class="bi bi-lightning-charge-fill"></i> Instant Results</span>
+        <span class="float f-fast"
+          ><i class="bi bi-lightning-charge-fill"></i> Instant Results</span
+        >
       </div>
     </section>
 
@@ -70,7 +77,11 @@
               [attr.aria-label]="favIds().has(f.recIndex) ? 'Remove from saved' : 'Save grant'"
               [attr.aria-pressed]="favIds().has(f.recIndex)"
             >
-              <i class="bi" [class.bi-heart-fill]="favIds().has(f.recIndex)" [class.bi-heart]="!favIds().has(f.recIndex)"></i>
+              <i
+                class="bi"
+                [class.bi-heart-fill]="favIds().has(f.recIndex)"
+                [class.bi-heart]="!favIds().has(f.recIndex)"
+              ></i>
             </button>
           </div>
 
@@ -81,10 +92,17 @@
             }
             <div class="featured-meta">
               @if (f.deadline) {
-                <span><i class="bi bi-calendar3"></i> Deadline <b>{{ f.deadline | date: 'MMM d, y' }}</b></span>
+                <span
+                  ><i class="bi bi-calendar3"></i> Deadline
+                  <b>{{ f.deadline | date: 'MMM d, y' }}</b></span
+                >
               }
-              <span><i class="bi bi-geo-alt"></i> Location <b>{{ location(f) }}</b></span>
-              <span><i class="bi bi-tag"></i> Category <b>{{ category(f) }}</b></span>
+              <span
+                ><i class="bi bi-geo-alt"></i> Location <b>{{ location(f) }}</b></span
+              >
+              <span
+                ><i class="bi bi-tag"></i> Category <b>{{ category(f) }}</b></span
+              >
             </div>
             <button type="button" class="feat-btn" (click)="view(f)">
               View Grant Details <i class="bi bi-arrow-right"></i>
@@ -127,7 +145,11 @@
               [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
               [attr.aria-pressed]="favIds().has(g.recIndex)"
             >
-              <i class="bi" [class.bi-bookmark-fill]="favIds().has(g.recIndex)" [class.bi-bookmark]="!favIds().has(g.recIndex)"></i>
+              <i
+                class="bi"
+                [class.bi-bookmark-fill]="favIds().has(g.recIndex)"
+                [class.bi-bookmark]="!favIds().has(g.recIndex)"
+              ></i>
             </button>
           </article>
         } @empty {
@@ -228,7 +250,10 @@
                 }
                 <div class="grant-meta">
                   @if (g.deadline) {
-                    <span><i class="bi bi-calendar3"></i> Due: {{ g.deadline | date: 'MMM d, y' }}</span>
+                    <span
+                      ><i class="bi bi-calendar3"></i> Due:
+                      {{ g.deadline | date: 'MMM d, y' }}</span
+                    >
                   }
                   <span><i class="bi bi-geo-alt"></i> {{ location(g) }}</span>
                   @if (deadlineLabel(g)) {
@@ -250,7 +275,11 @@
                   [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
                   [attr.aria-pressed]="favIds().has(g.recIndex)"
                 >
-                  <i class="bi" [class.bi-bookmark-fill]="favIds().has(g.recIndex)" [class.bi-bookmark]="!favIds().has(g.recIndex)"></i>
+                  <i
+                    class="bi"
+                    [class.bi-bookmark-fill]="favIds().has(g.recIndex)"
+                    [class.bi-bookmark]="!favIds().has(g.recIndex)"
+                  ></i>
                 </button>
               </div>
             </article>
@@ -267,7 +296,9 @@
           </div>
         }
         @if (!loading() && !error() && grants().length === 0) {
-          <div class="state-box"><i class="bi bi-inbox"></i> No grants found. Try a different search.</div>
+          <div class="state-box">
+            <i class="bi bi-inbox"></i> No grants found. Try a different search.
+          </div>
         }
         @if (!hasMore() && grants().length > 0) {
           <div class="state-box end">You have reached the end.</div>
@@ -286,7 +317,12 @@
       <div class="panel-head">
         <h3 class="panel-title"><i class="bi bi-star-fill star"></i> Your Membership</h3>
         @if (membership(); as m) {
-          <span class="mem-badge" [class.ok]="m.active" [class.warn]="m.renewSoon && !m.expired" [class.bad]="m.expired">
+          <span
+            class="mem-badge"
+            [class.ok]="m.active"
+            [class.warn]="m.renewSoon && !m.expired"
+            [class.bad]="m.expired"
+          >
             {{ m.statusLabel }}
           </span>
         }
@@ -298,9 +334,9 @@
         <div class="mem-plan">
           <span class="mem-ic"><i class="bi bi-star-fill"></i></span>
           <div>
-            <b class="mem-name">{{ m.plan }}</b>
+            <b class="mem-name">{{ m.name }}</b>
             @if (m.note) {
-              <small class="mem-note">{{ m.note }}</small>
+               <small class="mem-note">{{ m.plan }} <br>{{ m.note }}</small>
             }
             <small class="mem-exp">
               {{ m.expired ? 'Expired' : 'Expires' }} {{ m.expiry | date: 'MMM d, y' }}
@@ -308,20 +344,34 @@
           </div>
         </div>
 
-        <div class="mem-bar" role="progressbar" [attr.aria-valuenow]="m.percent" aria-valuemin="0" aria-valuemax="100">
+        <div
+          class="mem-bar"
+          role="progressbar"
+          [attr.aria-valuenow]="m.percent"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
           <span [style.width.%]="m.percent"></span>
         </div>
 
         @if (m.renewSoon || m.expired) {
           <p class="mem-warn">
             <i class="bi bi-exclamation-triangle-fill"></i>
-            {{ m.expired ? 'Your membership has expired.' : m.daysLeft + (m.daysLeft === 1 ? ' day left to renew.' : ' days left to renew.') }}
+            {{
+              m.expired
+                ? 'Your membership has expired.'
+                : m.daysLeft + (m.daysLeft === 1 ? ' day left to renew.' : ' days left to renew.')
+            }}
           </p>
         }
 
         <div class="mem-actions">
-          <button type="button" class="btn-primary" (click)="go(routes.managePlan)">Manage Plan</button>
-          <button type="button" class="btn-outline" (click)="go(routes.invoices)">View Invoice</button>
+          <button type="button" class="btn-primary" (click)="go(routes.managePlan)">
+            Manage Plan
+          </button>
+          <button type="button" class="btn-outline" (click)="go(routes.invoices)">
+            View Invoice
+          </button>
         </div>
       } @else {
         <p class="mem-empty">Membership details are not available right now.</p>
@@ -336,7 +386,7 @@
       </div>
 
       <div class="glance-grid">
-        @for (g of glance; track g.label) {
+        @for (g of glance(); track g.label) {
           <button type="button" class="glance tone-{{ g.tone }}" (click)="go(g.route)">
             <span class="glance-ic"><i class="bi {{ g.icon }}"></i></span>
             <span class="glance-txt">

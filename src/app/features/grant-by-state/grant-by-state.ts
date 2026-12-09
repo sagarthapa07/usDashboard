@@ -13,24 +13,29 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Observable, Subscription, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import {
+  Observable,
+  Subscription,
+  catchError,
+  distinctUntilChanged,
+  forkJoin,
+  map,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import {
   DropdownItem,
   GrantCardData,
   GrantDetailView,
   SortKey,
   SortOption,
+  StateCountyGrantsRequest,
 } from '../../../datatype';
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import {
-  daysBetween,
-  friendlyUrl,
-  mapDetail,
-  mapGrantToCard,
-  todayStr,
-} from '../../core/grant-utils';
+import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -40,6 +45,69 @@ import { FilterDropdown } from '../../shared/filter-dropdown/filter-dropdown';
 interface StateCountyFilter {
   state: DropdownItem[];
   county: DropdownItem[];
+}
+
+/* ===== GetGrantsByStateCounty response (is file ke liye local types) ===== */
+interface ApiGrantItem {
+  grantIndex: number;
+  grantTitle: string;
+  postDate: string; // "November 19, 2026"
+  deadLineDate: string; // "December 09, 2026"
+  grantType: string;
+  grantSize: string;
+  donorAgency: string;
+  grantLogoImage?: string;
+  shortIntro?: string;
+  friendlyUrltext: string;
+  wpIndex?: number;
+}
+
+interface ApiGrantsResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  result?: { item1: ApiGrantItem[]; item2: number };
+}
+
+// "November 19, 2026" -> "2026-11-19"
+function toIso(s?: string): string {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function cleanText(s?: string): string {
+  return (s ?? '')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mapApiGrant(g: ApiGrantItem): GrantCardData {
+  const posted = toIso(g.postDate);
+  const ageDays = posted ? (Date.now() - new Date(posted).getTime()) / 86400000 : 999;
+
+  return {
+    id: g.grantIndex,
+    title: cleanText(g.grantTitle),
+    donor: cleanText(g.donorAgency),
+    amount: g.grantSize || 'Not Available',
+    state: '',
+    category: g.grantType || 'Grant',
+    deadline: toIso(g.deadLineDate),
+    posted,
+    type: g.grantType as GrantCardData['type'],
+    description: cleanText(g.shortIntro),
+    isNew: ageDays <= 7,
+    icon: 'bi-geo-alt',
+    tone: 'teal',
+    isFav: false,
+    image: g.grantLogoImage,
+    url: (g.friendlyUrltext ?? '').trim(),
+  };
 }
 
 @Component({
@@ -126,17 +194,27 @@ export class GrantByState implements OnInit {
   ngOnInit(): void {
     if (!this.isBrowser) return;
 
-    // Grants Map se aaye to URL me ?state=Iowa hoga
-    const stateName = this.route.snapshot.queryParamMap.get('state')?.trim() ?? '';
-
-    // memberId pehle resolve hoga, phir (state ho to) state dhundo, phir list load
-    this.resolveMemberId()
+    // ?state=Alaska jaisa param padhna (map se aata hai). Param badle to dobara chalega.
+    this.route.queryParamMap
       .pipe(
-        switchMap(() => (stateName ? this.findStateByName(stateName) : of(null))),
+        map((p) => p.get('state')?.trim() ?? ''),
+        distinctUntilChanged(),
+        // memberId pehle resolve, phir (state ho to) state dhundo
+        switchMap((name) =>
+          this.resolveMemberId().pipe(
+            switchMap(() => (name ? this.findStateByName(name) : of(null))),
+            map((item) => ({ name, item })),
+          ),
+        ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((item) => {
-        if (item) this.preselectState(item);
+      .subscribe(({ name, item }) => {
+        if (item) {
+          this.preselectState(item);
+        } else if (name) {
+          console.warn('State not found in States API for:', name);
+        }
+        this.currentPage = 1;
         this.loadGrants();
       });
   }
@@ -144,23 +222,36 @@ export class GrantByState implements OnInit {
   /* =====================================================
      MAP SE AAYI STATE KO PEHLE SE SELECT KARNA
      ===================================================== */
-  // States API se naam match karke {id, name} nikalo (nahi mila to null)
+
+  // Naam ko normalize karo: "State of Iowa", "Iowa ", "iowa" sab same
+  private normState(s: string): string {
+    const n = s
+      .toLowerCase()
+      .replace(/[^a-z]/g, '')
+      .replace(/^stateof/, '');
+    const alias: Record<string, string> = {
+      washingtondc: 'districtofcolumbia',
+      dc: 'districtofcolumbia',
+    };
+    return alias[n] ?? n;
+  }
   private findStateByName(name: string): Observable<DropdownItem | null> {
-    const q = name.toLowerCase();
+    const q = name.trim().toLowerCase();
     return this.api.getStates().pipe(
       map((res) => {
-        const c = (res?.countries ?? []).find((x) => x.countryname.trim().toLowerCase() === q);
-        return c ? ({ id: c.countryid, name: c.countryname } as DropdownItem) : null;
+        const c = res.countries.find((x) => x.countryname.toLowerCase() === q);
+        return c ? { id: c.countryid, name: c.countryname } : null;
       }),
       catchError(() => of(null)),
     );
   }
 
-  // Filter me state laga do (draft + applied dono), aur uske counties laao
+  // Filter me state laga do (draft + applied dono) aur us state ke saare counties laao
   private preselectState(item: DropdownItem): void {
     this.draft = { state: [item], county: [] };
     this.applied = { state: [item], county: [] };
-    this.onStateChange([item]);
+    this.countyOpen = false;
+    this.onStateChange([item]); // counties API yahin se call hoti hai
   }
 
   /* =====================================================
@@ -282,7 +373,8 @@ export class GrantByState implements OnInit {
   }
 
   /* =====================================================
-     LIST API
+     LIST API  ->  POST /USGrants/GetGrantsByStateCounty
+     Response: { successCode, result: { item1: [...], item2: total } }
      ===================================================== */
   loadGrants(): void {
     this.listSub?.unsubscribe();
@@ -293,33 +385,47 @@ export class GrantByState implements OnInit {
     this.error = '';
     this.cdr.markForCheck();
 
+    // Sample ke hisaab se: numeric memberId, US-DASHBOARD, Local, states/counties = naam ki list
+    const payload = {
+      pageIndex: this.currentPage,
+      pageSize: this.pageSize,
+      userIp: this.userIp,
+      memberId: String(this.memberId),
+      platform: 'US-DASHBOARD',
+      viewType: 'Local',
+      states: f.state.map((s) => s.name),
+      counties: f.county.map((c) => c.name),
+    } as unknown as StateCountyGrantsRequest;
+
     this.listSub = this.api
-      .getGrantsByStateCounty({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        states: f.state.map((s) => ({ id: s.id, name: s.name })),
-        counties: f.county.map((c) => ({ id: c.id, name: c.name })),
-      })
+      .getGrantsByStateCounty(payload)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (res) => {
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+        next: (raw) => {
+          const res = raw as unknown as ApiGrantsResponse;
+
+          if (res?.successCode !== 1 || !res.result) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.detailOpen = false;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          this.cards = (res.result.item1 ?? []).map((g) => {
+            const card = mapApiGrant(g);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          const raw = res as any;
-          const apiTotal = Number(raw?.totalCount ?? raw?.totalRecords ?? raw?.totalItems);
-          this.totalItems =
-            Number.isFinite(apiTotal) && apiTotal > 0
-              ? apiTotal
-              : (res.pageCount ?? 0) * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(res.result.item2) || this.cards.length;
 
           this.loading = false;
 
@@ -595,7 +701,7 @@ export class GrantByState implements OnInit {
     this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
         case 'deadline':
-          return a.deadline.localeCompare(b.deadline);
+          return (a.deadline ?? '').localeCompare(b.deadline ?? '');
         case 'title':
           return a.title.localeCompare(b.title);
         default:
@@ -716,4 +822,4 @@ export class GrantByState implements OnInit {
       this.loadDetail(this.selected);
     }
   }
-} 
+}

@@ -1,5 +1,4 @@
 <section class="idt">
-
   <div class="idt-top">
     <button type="button" class="idt-back" (click)="goBack()">
       <i class="bi bi-arrow-left"></i> Back to My Invoices
@@ -21,21 +20,14 @@
   } @else {
     @if (invoice(); as inv) {
       <div class="sheet" #sheet>
-
-        <!-- ===== top: logo + INVOICE ===== -->
         <div class="sh-top">
           <div class="logo">
-            <span class="logo-ico"><i class="bi bi-flower1"></i></span>
-            <div>
-              <b>fundsforNGOs</b>
-              <small>Grants and Resources for Sustainability</small>
-              <em>PREMIUM</em>
-            </div>
+            <img src="logo/logo.png" alt="fundsforNGOs logo" class="logo-img" />
+
           </div>
           <h2 class="sh-title">INVOICE</h2>
         </div>
 
-        <!-- ===== 3 columns ===== -->
         <div class="sh-info">
           <div class="col">
             <b>{{ company.name }}</b>
@@ -45,11 +37,19 @@
           </div>
 
           <div class="col">
-            <b>{{ customerName(inv) }}</b>
-            @if (clean(inv.address)) { <p>{{ clean(inv.address) }}</p> }
-            @if (customerPlace(inv)) { <p>{{ customerPlace(inv) }}</p> }
-            @if (clean(inv.phoneNumber)) { <p><b>Ph:</b> {{ clean(inv.phoneNumber) }}</p> }
-            @if (clean(inv.emailAddress)) { <p><b>Email:</b> {{ clean(inv.emailAddress) }}</p> }
+            <b>{{ customerName(inv) || 'Customer' }}</b>
+            @if (clean(inv.address)) {
+              <p>{{ clean(inv.address) }}</p>
+            }
+            @if (customerPlace(inv)) {
+              <p>{{ customerPlace(inv) }}</p>
+            }
+            @if (clean(inv.phoneNumber)) {
+              <p><b>Ph:</b> {{ clean(inv.phoneNumber) }}</p>
+            }
+            @if (clean(inv.emailAddress)) {
+              <p><b>Email:</b> {{ clean(inv.emailAddress) }}</p>
+            }
           </div>
 
           <div class="col meta">
@@ -59,7 +59,6 @@
           </div>
         </div>
 
-        <!-- ===== items table ===== -->
         <div class="tbl-wrap">
           <table class="items">
             <thead>
@@ -77,13 +76,18 @@
                 <td>Subscription</td>
                 <td>
                   {{ duration(inv) }} Subscription to
-                  <a [href]="company.premiumUrl" target="_blank" rel="noopener">fundsforNGOs Premium membership</a>
+                  <a [href]="company.premiumUrl" target="_blank" rel="noopener noreferrer"
+                    >fundsforNGOs Premium membership</a
+                  >
                   @if (clean(inv.planName)) {
                     <div>{{ clean(inv.planName) }}</div>
                   }
                 </td>
                 <td>
-                  <div>Plan duration: {{ inv.planActivationDate }} to {{ inv.extendedExpiryDate || inv.planExpiryDate }}</div>
+                  <div>
+                    Plan duration: {{ inv.planActivationDate }} to
+                    {{ inv.extendedExpiryDate || inv.planExpiryDate }}
+                  </div>
                   <div>Premium Standard Membership</div>
                 </td>
                 <td class="r">{{ num(inv.planAmount) }}</td>
@@ -94,37 +98,84 @@
           </table>
         </div>
 
-        <!-- ===== payment + totals ===== -->
         <div class="sh-pay">
-          <p class="method"><b>Payment Method:</b> {{ inv.paymentMode || '-' }}</p>
-
+          <p class="method"><b>Payment Method:</b> {{ inv.paymentMode || '—' }}</p>
           <table class="totals">
             <tbody>
               @if (inv.discountAmount > 0) {
-                <tr><th>Discount</th><td>- {{ money(inv.discountAmount, inv.currency) }}</td></tr>
+                <tr>
+                  <th>Discount</th>
+                  <td>- {{ money(inv.discountAmount, inv.currency) }}</td>
+                </tr>
               }
               @if (inv.miscAdd > 0) {
-                <tr><th>{{ clean(inv.remarkForMiscAdd) || 'Additional charges' }}</th><td>{{ money(inv.miscAdd, inv.currency) }}</td></tr>
+                <tr>
+                  <th>{{ clean(inv.remarkForMiscAdd) || 'Additional charges' }}</th>
+                  <td>{{ money(inv.miscAdd, inv.currency) }}</td>
+                </tr>
               }
               @if (inv.miscLess > 0) {
-                <tr><th>{{ clean(inv.remarkForMiscLess) || 'Less' }}</th><td>- {{ money(inv.miscLess, inv.currency) }}</td></tr>
+                <tr>
+                  <th>{{ clean(inv.remarkForMiscLess) || 'Less' }}</th>
+                  <td>- {{ money(inv.miscLess, inv.currency) }}</td>
+                </tr>
               }
-              <tr><th>Total</th><td>{{ money(inv.netTaxableAmount, inv.currency) }}</td></tr>
-              <tr><th>CGST &#64; {{ inv.cgstpercent }}%</th><td>{{ money(inv.cgstamount, inv.currency) }}</td></tr>
-              <tr><th>SGST &#64; {{ inv.sgstpercent }}%</th><td>{{ money(inv.sgstamount, inv.currency) }}</td></tr>
-              <tr><th>IGST &#64; {{ inv.igstpercent }}%</th><td>{{ money(inv.igstamount, inv.currency) }}</td></tr>
-              <tr><th>Total GST</th><td>{{ money(inv.totalGst, inv.currency) }}</td></tr>
-              <tr class="net"><th>Net Amount</th><td>{{ money(inv.netInvoiceAmount, inv.currency) }}</td></tr>
+              <tr>
+                <th>Total</th>
+                <td>{{ money(inv.netTaxableAmount, inv.currency) }}</td>
+              </tr>
+              @if (hasTax(inv, 'cgst')) {
+                <tr>
+                  <th>CGST &#64; {{ inv.cgstpercent }}%</th>
+                  <td>{{ money(inv.cgstamount, inv.currency) }}</td>
+                </tr>
+              }
+              @if (hasTax(inv, 'sgst')) {
+                <tr>
+                  <th>SGST &#64; {{ inv.sgstpercent }}%</th>
+                  <td>{{ money(inv.sgstamount, inv.currency) }}</td>
+                </tr>
+              }
+              @if (hasTax(inv, 'igst')) {
+                <tr>
+                  <th>IGST &#64; {{ inv.igstpercent }}%</th>
+                  <td>{{ money(inv.igstamount, inv.currency) }}</td>
+                </tr>
+              }
+              @if (hasTotalGst(inv)) {
+                <tr>
+                  <th>Total GST</th>
+                  <td>{{ money(inv.totalGst, inv.currency) }}</td>
+                </tr>
+              }
+              <tr class="net">
+                <th>Net Amount</th>
+                <td>{{ money(inv.netInvoiceAmount, inv.currency) }}</td>
+              </tr>
             </tbody>
           </table>
         </div>
 
-        <!-- ===== note ===== -->
         <div class="sh-note">
           <p><b>NOTE:</b> This is a computer generated invoice and does not require a signature</p>
-          <p>Primary URL: <a [href]="company.primaryUrl" target="_blank" rel="noopener">{{ company.primaryUrl }}.</a></p>
-          <p>Premium URL: <a [href]="company.premiumUrl" target="_blank" rel="noopener">{{ company.premiumUrl }}.</a></p>
-          <p>For any queries please contact us at <a [href]="company.supportUrl" target="_blank" rel="noopener">{{ company.supportUrl }}</a></p>
+          <p>
+            Primary URL:
+            <a [href]="company.primaryUrl" target="_blank" rel="noopener noreferrer"
+              >{{ company.primaryUrl }}.</a
+            >
+          </p>
+          <p>
+            Premium URL:
+            <a [href]="company.premiumUrl" target="_blank" rel="noopener noreferrer"
+              >{{ company.premiumUrl }}.</a
+            >
+          </p>
+          <p>
+            For any queries please contact us at
+            <a [href]="company.supportUrl" target="_blank" rel="noopener noreferrer">{{
+              company.supportUrl
+            }}</a>
+          </p>
         </div>
 
         <div class="sh-foot">

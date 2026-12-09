@@ -181,7 +181,7 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
   }
 
   /* =====================================================
-     LOAD: GetMemberByEmail
+     LOAD: POST Member/GetMemberByEmailId
      ===================================================== */
   loadProfile(): void {
     if (this.profileLoading) return;
@@ -190,6 +190,7 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
     if (!email) {
       this.loading = false;
       this.loadError = 'Could not find your account email. Please sign in again.';
+      this.cdr.markForCheck();
       return;
     }
 
@@ -203,10 +204,12 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
       .subscribe({
         next: (res) => {
           this.profileLoading = false;
-          const m = res?.member;
-          if (res?.status !== 1 || !m) {
+          // New webapi response: { status: 200, successCode: 1, registeredMember }
+          const m = res?.registeredMember;
+          if (res?.successCode !== 1 || !m) {
             this.loading = false;
             this.loadError = res?.message || 'Could not load your profile.';
+            this.cdr.markForCheck();
             return;
           }
           this.member = m;
@@ -215,18 +218,21 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
           this.cdr.markForCheck?.();
           this.loadInterests(m.memberIndex); // guard andar hai, ek hi baar chalega
         },
-        error: () => {
+        error: (err) => {
           this.profileLoading = false;
           this.loading = false;
-          this.loadError = 'Could not load your profile. Please try again.';
+          this.loadError = err?.status === 401
+            ? 'Your login session is not authorized for this request. Please sign in again.'
+            : err?.error?.message || 'Could not load your profile. Please try again.';
+          this.cdr.markForCheck();
         },
       });
   }
 
   /* =====================================================
      FUNDING INTERESTS (sirf EK baar)
-     Areas : GET ${environment.apiUrl}/Alert/GetAlertAreas?memberId=..
-     States: GET ${environment.apiUrl}/Alert/GetAlertStates?memberId=..
+     Areas : GET /Alert/GetAlertAreas?memberId=..
+     States: GET /Alert/GetAlertStates?memberId=..
      ===================================================== */
   private loadInterests(memberIndex: number): void {
     const id = Number(memberIndex || this.auth.getMemberId() || 0);
@@ -428,6 +434,9 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
               'Profile updated',
               res.message || 'Your changes have been saved.',
             );
+            // Server accepted the update. Preserve the saved baseline immediately.
+            this.savedJson = JSON.stringify(this.form.getRawValue());
+            this.refresh();
             this.reloadMember();
           } else {
             console.error('UpdateMember failed:', res);
@@ -456,15 +465,17 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          if (res?.status === 1 && res.member) {
-            this.member = res.member;
-            this.applyMember(res.member);
+          // Re-load from the same POST endpoint (not the old core GET API).
+          if (res?.successCode === 1 && res.registeredMember) {
+            this.member = res.registeredMember;
+            this.applyMember(res.registeredMember);
           }
         },
       });
   }
 
   discard(): void {
+    if (!this.savedJson) return;
     this.form.reset(JSON.parse(this.savedJson));
     this.submitted = false;
     this.refresh();
@@ -557,7 +568,7 @@ export class UpdateProfile implements AfterViewInit, OnDestroy {
 
   /* ---------- notification popup ---------- */
   private notify(type: NotiType, title: string, message: string): void {
-    this.noti[type](title, message);
+    this.noti.show(type, message, title);
   }
 
   /* ---------- Ctrl+S ---------- */

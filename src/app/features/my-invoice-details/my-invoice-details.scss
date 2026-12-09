@@ -133,36 +133,36 @@ button {
 .logo {
   display: flex;
   align-items: center;
-  gap: 12px;
-  .logo-ico {
-    width: 48px;
-    height: 48px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 3px solid var(--primaryClr);
-    color: #2e9b4e;
-    font-size: 24px;
-  }
-  b {
-    display: block;
-    font-size: 24px;
-    line-height: 1.1;
-    color: var(--primaryClr);
-  }
-  small {
-    display: block;
-    font-size: 10px;
-    color: #555;
-  }
-  em {
-    display: block;
-    text-align: right;
-    font-size: 9px;
-    font-style: normal;
-    letter-spacing: 0.08em;
-    color: #555;
-  }
+  gap: 14px;
+}
+
+.logo-img {
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.logo-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.logo-text b {
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.logo-text small {
+  font-size: 13px;
+  color: #666;
+}
+
+.logo-text em {
+  font-size: 12px;
+  font-style: normal;
+  letter-spacing: 1px;
+  color: #777;
 }
 .sh-title {
   margin: 0 120px 0 0;

@@ -13,7 +13,7 @@ import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
-import { DeadlineFreeGrantApiItem, DropdownItem, GrantCardData } from '../../../datatype';
+import { DropdownItem, GrantCardData } from '../../../datatype';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { NotiPopupService } from '../../core/notipopup';
@@ -49,6 +49,10 @@ interface GrantDetailView {
   eligibility: string[];
 }
 
+// Naye API ko ye platform / viewType chahiye
+const API_PLATFORM = 'US-DASHBOARD';
+const API_VIEW_TYPE = 'Local';
+
 @Component({
   selector: 'app-deadline-free-grants',
   imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown],
@@ -71,8 +75,8 @@ export class DeadlineFreeGrant implements OnInit {
   private readonly userIp = '115.247.76.82';
 
   // Cookie se (login ke time save hua), ngOnInit me ek baar cache
-  private memberId = 0; // numeric id -> detail + bookmark API
-  private memberKey = ''; // encrypted key -> list API
+  private memberId = 0; // numeric id -> list + detail + bookmark API
+  private memberKey = ''; // encrypted key (sirf memberId resolve karne ke fallback me kaam aata hai)
 
   private readonly tones = [
     'blue',
@@ -137,28 +141,20 @@ export class DeadlineFreeGrant implements OnInit {
   // Jin grants ki save/remove request abhi chal rahi hai (double click na ho)
   private saving = new Set<number | string>();
 
-  // grant slug -> favoriteId. Remove isi se hota hai.
+  // grant id -> favoriteId. Remove isi se hota hai.
   private favoriteIds = new Map<number | string, number>();
 
-  // Server se pata chali favorite state (slug -> true/false)
+  // Server se pata chali favorite state (id -> true/false)
   private favKnown = new Map<number | string, boolean>();
-
-  // Is page me grant ki id slug hai, lekin AddBookmark ko numeric referenceId chahiye.
-  // Wo detail API response se aati hai (slug -> numeric id).
-  private referenceIds = new Map<number | string, number>();
 
   // Jin grants ka favorite-state / favoriteId re-fetch chal raha hai
   private refreshing = new Set<number | string>();
-
-  // Dev build me: detail response ke id-jaise fields (referenceId na mile to toast me dikhte hain)
-  private idHints = new Map<number | string, string>();
 
   ngOnInit(): void {
     if (this.isBrowser) {
       this.memberKey = this.auth.getMemberKey();
 
       // memberId pehle resolve hoga, phir list load
-      // (taaki detail API ko sahi memberId jaye aur Saved status sahi aaye)
       this.resolveMemberId()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.loadGrants());
@@ -191,6 +187,8 @@ export class DeadlineFreeGrant implements OnInit {
 
   /* =====================================================
      LIST API
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, states, issues }
+     Response: { successCode: 1, result: { item1: [...grants], item2: total } }
      ===================================================== */
   loadGrants(): void {
     // Purani request cancel (page / filter jaldi badalne par purana response overwrite na kare)
@@ -202,46 +200,59 @@ export class DeadlineFreeGrant implements OnInit {
     this.error = '';
     this.cdr.markForCheck();
 
-    this.listSub = this.api
-      .getDeadlineFreeGrants({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'GLOBAL',
-        // API ko poora { id, name } object chahiye
-        countries: f.state.map((s) => ({ id: s.id, name: s.name })),
-        issues: f.area.map((a) => ({ id: a.id, name: a.name })),
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.listSub = this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) => {
+          const payload: any = {
+            pageIndex: this.currentPage,
+            pageSize: this.pageSize,
+            memberId: memberId ? String(memberId) : '',
+            Platform: API_PLATFORM,
+            UserIP: this.userIp,
+            ViewType: API_VIEW_TYPE,
+            // Poora { id, name } object. API sirf id maange to yahan id array kar dena.
+            states: f.state.map((s) => ({ id: s.id, name: s.name })),
+            issues: f.area.map((a) => ({ id: a.id, name: a.name })),
+          };
+          return this.api.getDeadlineFreeGrants(payload);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
-        next: (res) => {
-          if (isDevMode() && res.grants?.length) {
-            console.log('Deadline-free list item ke fields:', Object.keys(res.grants[0]));
+        next: (res: any) => {
+          if (res?.successCode !== 1) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
           }
 
+          // Is API me data "result" ke andar hai (agar kabhi seedha aaye to wo bhi chalega)
+          const body = res?.result ?? res;
+          const list: any[] = body?.item1 ?? [];
+
           // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = this.mapGrant(g);
-
-            // List item me numeric grant id aaye (backend add kare) to wahi use karo
-            const listRefId = this.extractReferenceId(g);
-            if (listRefId) this.referenceIds.set(card.id, listRefId);
-
+          this.cards = list.map((r) => {
+            const card = this.mapGrant(r);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          // 1 page ho to asli count dikhao, warna "Showing 3 of 10" aata tha
-          const pages = res.pageCount ?? 0;
-          this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(body?.item2) || 0;
           this.loading = false;
 
           // Naye page par pehli grant select
           this.selectedId = this.pagedCards[0]?.id ?? null;
           this.detail = null;
+          this.detailError = false;
+          this.detailErrMsg = '';
 
           // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
           // to extra API call mat karo.
@@ -255,39 +266,40 @@ export class DeadlineFreeGrant implements OnInit {
           this.totalItems = 0;
           this.selectedId = null;
           this.detail = null;
-          this.error = 'Grants load nahi ho paye. Dubara try karo.';
+          this.error = 'Could not load grants. Please try again.';
           this.loading = false;
           this.cdr.markForCheck();
         },
       });
   }
 
-  private toType(category: string): GrantCardData['type'] {
-    const known = ['Grant', 'Program', 'Fellowship', 'Scholarship'] as const;
-    return known.find((k) => k.toLowerCase() === category.trim().toLowerCase()) ?? 'Grant';
-  }
-
-  // API me id nahi aati, isliye url ka slug hi id hai
-  private mapGrant(g: DeadlineFreeGrantApiItem): GrantCardData {
-    const id = this.friendlyUrl(g.url) || g.title;
+  // Naye API ka item -> card. id = grantIndex (numeric), wahi AddBookmark ka referenceId hai
+  private mapGrant(r: any): GrantCardData {
+    const id = r.grantIndex;
+    const type = String(r.grantType ?? 'Grant').trim() || 'Grant';
+    const title = String(r.grantTitle ?? '')
+      .replace(/^"+/, '')
+      .trim();
+    const posted = this.toIso(r.postDate);
 
     return {
       id,
-      title: g.title.replace(/^"+/, '').trim(),
-      donor: g.donorAgency.trim(),
-      amount: g.grantSize,
-      type: this.toType(g.category),
-      category: g.category,
-      state: this.stateFromTitle(g.title),
-      posted: this.toIso(g.posted),
-      deadline: '', // "Ongoing" -> toIso nahi karte, khali rakhte hain
-      image: g.image,
-      url: g.url,
-      isNew: this.isToday(g.posted),
+      title,
+      donor: String(r.donorAgency ?? '').trim(),
+      amount: r.grantSize ?? '',
+      type,
+      category: type,
+      state: this.stateFromTitle(title),
+      posted,
+      deadline: '', // "Ongoing" -> khali rakhte hain
+      image: r.grantLogoImage ?? '',
+      url: r.friendlyUrltext ?? '',
+      description: String(r.shortIntro ?? '').trim(),
+      isNew: posted === this.today,
       isFav: false,
       icon: 'bi-geo-alt',
       tone: this.toneFor(String(id)),
-    };
+    } as unknown as GrantCardData;
   }
 
   // String id se stable colour (har baar same grant ka same colour)
@@ -300,7 +312,7 @@ export class DeadlineFreeGrant implements OnInit {
   /* =====================================================
      DETAIL API
      ===================================================== */
-  // "opportunity/op/Some-Title" -> "Some-Title"
+  // "opportunity/op/Some-Title" -> "Some-Title" (naye API me url seedha slug hi hai)
   private friendlyUrl(url?: string): string {
     return (url ?? '').split('?')[0].split('/').filter(Boolean).pop() ?? '';
   }
@@ -344,7 +356,7 @@ export class DeadlineFreeGrant implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res: any) => {
-          // Favorite state + numeric referenceId hamesha apply karo (grant badal li ho tab bhi)
+          // Favorite state hamesha apply karo (grant badal li ho tab bhi)
           this.applyFavFromDetail(g, res);
 
           // Beech me user ne dusri grant select kar li to ye response ignore
@@ -497,30 +509,8 @@ export class DeadlineFreeGrant implements OnInit {
     return !this.memberId || this.favKnown.has(g.id);
   }
 
-  // Detail API response se numeric referenceId + isFavorite (+ favoriteId) apply karo
+  // Detail API response se isFavorite (+ favoriteId) card par apply karo
   private applyFavFromDetail(g: GrantCardData, raw: any): void {
-    const r = raw?.result ?? raw;
-
-    const refId = this.extractReferenceId(r);
-    if (refId) {
-      this.referenceIds.set(g.id, refId);
-    } else if (isDevMode()) {
-      // Dev me dikhao ki response me id-jaise kaun se fields hain (field naam confirm karne ke liye)
-      const hint = this.describeIds(r);
-      this.idHints.set(g.id, hint);
-      console.warn('referenceId nahi mili. Detail response ke id fields:', hint);
-
-      // Saare simple (text / number) fields, taaki dekh sako ki id kisi aur naam se to nahi aa rahi
-      if (r && typeof r === 'object') {
-        const flat = Object.fromEntries(
-          Object.entries(r)
-            .filter(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v))
-            .map(([k, v]) => [k, typeof v === 'string' && v.length > 40 ? v.slice(0, 40) + '…' : v]),
-        );
-        console.warn('Detail response ke saare simple fields:', flat);
-      }
-    }
-
     // Save/remove chal raha hai: optimistic UI ko mat chhedo
     if (this.saving.has(g.id)) return;
 
@@ -531,6 +521,7 @@ export class DeadlineFreeGrant implements OnInit {
       return;
     }
 
+    const r = raw?.result ?? raw;
     if (!r || typeof r.isFavorite !== 'boolean') return;
 
     g.isFav = r.isFavorite;
@@ -540,70 +531,6 @@ export class DeadlineFreeGrant implements OnInit {
     const favId = Number(r.favoriteId ?? r.bookmarkId ?? 0);
     if (r.isFavorite && favId) this.favoriteIds.set(g.id, favId);
     if (!r.isFavorite) this.favoriteIds.delete(g.id);
-  }
-
-  // "...Id" / "...ID" / "id" jaisa key hai?
-  private isIdKey(k: string): boolean {
-    return (
-      k === 'id' ||
-      /(Id|ID)$/.test(k) ||
-      /^(grantid|opportunityid|fundingid|referenceid|recordid)$/i.test(k)
-    );
-  }
-
-  // Detail response se numeric grant id nikalo.
-  // Sirf wahi key lete hain jiske naam me grant / opportunity / funding / reference / record ho
-  // (ya plain "id"). favoriteId, donorId, stateId jaise fields chhod dete hain,
-  // taaki galat grant save na ho.
-  private extractReferenceId(r: any): number {
-    if (!r || typeof r !== 'object') return 0;
-
-    const skip =
-      /(favorite|bookmark|member|user|donor|agency|issue|state|city|country|focus|category|type|currency|image|status|owner|org|parent|sub)/i;
-
-    let best = 0;
-    let bestScore = 0;
-
-    for (const [k, v] of Object.entries(r)) {
-      if (!this.isIdKey(k) || skip.test(k)) continue;
-
-      const isNum = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v));
-      const n = isNum ? Number(v) : 0;
-      if (!(n > 0)) continue;
-
-      const key = k.toLowerCase();
-      const score =
-        key === 'grantid'
-          ? 5
-          : key.includes('grant')
-            ? 4
-            : /(opportunit|fund)/.test(key)
-              ? 3
-              : /(reference|record)/.test(key)
-                ? 2
-                : key === 'id'
-                  ? 1
-                  : 0;
-
-      if (score > bestScore) {
-        best = n;
-        bestScore = score;
-      }
-    }
-    return best;
-  }
-
-  // Dev diagnostic: response ke id-jaise fields (ya koi na ho to saare keys)
-  private describeIds(r: any): string {
-    if (!r || typeof r !== 'object') return 'response khali hai';
-
-    const ids = Object.entries(r)
-      .filter(([k]) => this.isIdKey(k))
-      .map(([k, v]) => `${k}=${typeof v === 'object' ? '[obj]' : v}`);
-
-    return ids.length
-      ? ids.join(', ')
-      : 'koi id field nahi. keys: ' + Object.keys(r).slice(0, 30).join(', ');
   }
 
   // Favorite state pata nahi ho (detail API fail hui thi) to click par dobara fetch
@@ -662,19 +589,6 @@ export class DeadlineFreeGrant implements OnInit {
   private saveGrant(g: GrantCardData): void {
     if (this.saving.has(g.id)) return;
 
-    // Numeric id detail response se aati hai (is page me card ki id slug hai)
-    const referenceId = this.referenceIds.get(g.id);
-    if (!referenceId) {
-      const hint = this.idHints.get(g.id) ?? '';
-      console.error('referenceId missing for grant', g.id, hint);
-      this.showToast(
-        'Could not save this grant right now. Please try again later.' +
-          this.dbg(hint ? ` [DEV id fields: ${hint}]` : ''),
-        true,
-      );
-      return;
-    }
-
     this.saving.add(g.id);
     g.isFav = true; // turant UI me saved dikhao
     this.cdr.markForCheck();
@@ -686,7 +600,7 @@ export class DeadlineFreeGrant implements OnInit {
             ? this.api.addBookmark({
                 memberId,
                 bookmarkId: 0,
-                referenceId,
+                referenceId: Number(g.id), // g.id = grantIndex
                 recordType: 'Funding opportunity',
               })
             : of(null),
@@ -840,10 +754,6 @@ export class DeadlineFreeGrant implements OnInit {
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const dd = String(d.getDate()).padStart(2, '0');
     return `${d.getFullYear()}-${mm}-${dd}`;
-  }
-
-  private isToday(text: string): boolean {
-    return this.toIso(text) === this.today;
   }
 
   private stateFromTitle(title: string): string {

@@ -1,10 +1,8 @@
-/* Component ka host element: isse sticky sidebar sahi kaam karta hai */
 :host {
   display: block;
   align-self: stretch;
 }
 
-/* =============== Main sidebar box =============== */
 .nav {
   width: 240px;
   height: 100vh;
@@ -15,22 +13,17 @@
   box-shadow: 1px 0 0 rgba(15, 31, 56, 0.06);
   overflow: hidden;
   z-index: 30;
-  transition:
-    margin-left 0.25s,
-    visibility 0s;
+  transition: margin-left 0.25s, visibility 0s;
 
-  /* Desktop par burger se band hone par */
   &.collapsed {
     margin-left: -240px;
     visibility: hidden;
-    transition:
-      margin-left 0.25s,
-      visibility 0s 0.25s;
+    transition: margin-left 0.25s, visibility 0s 0.25s;
   }
 }
 
 .nav-in {
-  position: relative; /* close button ko andar position karne ke liye */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -39,9 +32,8 @@
   padding: 14px 12px;
 }
 
-/* =============== Mobile close (X) button =============== */
 .close-btn {
-  display: none; /* desktop par hidden */
+  display: none;
   position: absolute;
   top: 14px;
   right: 12px;
@@ -66,7 +58,7 @@
     outline-offset: 2px;
   }
 }
-/* =============== Brand =============== */
+
 .brand {
   display: flex;
   align-items: center;
@@ -96,8 +88,6 @@
   }
 }
 
-
-/* =============== Sliding panels =============== */
 .panels {
   flex: 1;
   min-height: 0;
@@ -108,22 +98,20 @@
 .panel {
   position: absolute;
   inset: 0;
-  overflow-y: auto; /* scroll chalega, bas scrollbar nahi dikhega */
+  overflow-y: auto;
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
-
-  /* Scrollbar hide (Firefox / old Edge / Chrome / Safari) */
   scrollbar-width: none;
   -ms-overflow-style: none;
+
   &::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
   }
 
-  /* Default: panel right side me chhupa hua */
   transform: translateX(100%);
   opacity: 0;
   visibility: hidden;
@@ -132,7 +120,6 @@
     opacity 0.22s,
     visibility 0s 0.28s;
 
-  /* cur = abhi dikhne wala panel */
   &.cur {
     transform: none;
     opacity: 1;
@@ -140,13 +127,11 @@
     transition-delay: 0s;
   }
 
-  /* prv = pichla panel (left me thoda khisak jaata hai) */
   &.prv {
     transform: translateX(-30%);
   }
 }
 
-/* Section labels: Menu / My Workspace / Account */
 .group-label {
   font-size: 12px;
   font-weight: 700;
@@ -158,7 +143,6 @@
   }
 }
 
-/* =============== Har menu row (link ya button) =============== */
 .item {
   display: flex;
   align-items: center;
@@ -179,19 +163,30 @@
     color: var(--primaryClr);
   }
 
-  /* Keyboard focus: design wala blue outline */
   &:focus-visible {
     outline: 2px solid #4f8cff;
     outline-offset: 2px;
   }
 
-  /* Active tab: solid blue */
   &.on,
   &.on:hover {
     background: var(--primaryClr);
     color: var(--whiteClr);
     font-weight: 600;
     box-shadow: 0 8px 16px -10px rgba(42, 91, 157, 0.9);
+  }
+
+  // Disabled entries remain visible, without hover or navigation.
+  &.is-disabled,
+  &.is-disabled:hover,
+  &:disabled,
+  &:disabled:hover {
+    opacity: 0.58;
+    cursor: not-allowed;
+    background: transparent;
+    color: var(--menuTextClr);
+    box-shadow: none;
+    font-weight: 500;
   }
 }
 
@@ -212,7 +207,12 @@
   color: var(--primaryClr);
 }
 
-/* Alerts ka red badge */
+// Keep disabled Resources chevron muted as well.
+.item.is-disabled:hover .chev,
+.item:disabled:hover .chev {
+  color: var(--mutedClr);
+}
+
 .badge {
   margin-left: auto;
   background: var(--dangerClr);
@@ -229,7 +229,6 @@
   }
 }
 
-/* =============== Back button + panel heading =============== */
 .back-btn {
   display: inline-flex;
   align-self: flex-start;
@@ -292,7 +291,6 @@
   }
 }
 
-/* =============== Panel ki list (chhoti dot ke saath) =============== */
 .panel-list {
   display: grid;
   gap: 2px;
@@ -314,13 +312,16 @@
     &.on::before {
       background: rgba(255, 255, 255, 0.75);
     }
+
+    &.is-disabled:hover::before {
+      background: #cbd5e1;
+    }
   }
 
   .acc-btn {
     font-weight: 600;
   }
 
-  /* Sub-links (accordion ke andar): dot nahi hoti */
   .sub-list {
     margin: 2px 0 6px 15px;
     padding-left: 8px;
@@ -348,11 +349,18 @@
         font-weight: 600;
         box-shadow: none;
       }
+
+      &.is-disabled,
+      &.is-disabled:hover {
+        color: #475569;
+        opacity: 0.58;
+        background: transparent;
+        box-shadow: none;
+      }
     }
   }
 }
 
-/* =============== Accordion open/close animation =============== */
 .acc-body {
   display: grid;
   grid-template-rows: 0fr;
@@ -390,7 +398,6 @@
   }
 }
 
-/* =============== Need help button =============== */
 .help-btn {
   margin-top: 8px;
   flex: 0 0 auto;
@@ -406,20 +413,18 @@
   }
 }
 
-/* =============== Tablet / Mobile: sidebar drawer ban jaata hai =============== */
 @media (max-width: 1000px) {
   .grant-preview {
     display: none;
   }
+
   .nav {
     position: fixed;
     top: 0;
     left: -260px;
     margin-left: 0;
     visibility: hidden;
-    transition:
-      left 0.2s,
-      visibility 0s 0.2s;
+    transition: left 0.2s, visibility 0s 0.2s;
 
     &.collapsed {
       margin-left: 0;
@@ -433,7 +438,6 @@
     }
   }
 
-  /* Mobile par close button dikhao */
   .close-btn {
     display: grid;
   }

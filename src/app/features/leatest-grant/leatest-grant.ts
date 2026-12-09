@@ -23,13 +23,7 @@ import {
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import {
-  daysBetween,
-  friendlyUrl,
-  mapDetail,
-  mapGrantToCard,
-  todayStr,
-} from '../../core/grant-utils';
+import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -49,6 +43,13 @@ const MOBILE_BREAKPOINT = 900;
 
 // Empty deadline wale grants sort me sabse last aayen
 const FAR_DATE = '9999-12-31';
+
+// Naye API ko ye platform / viewType chahiye
+const API_PLATFORM = 'US-DASHBOARD';
+const API_VIEW_TYPE = 'Local';
+
+// Post date ke itne din ke andar ho to "NEW" badge
+const NEW_DAYS = 7;
 
 @Component({
   selector: 'app-leatest-grant',
@@ -71,10 +72,10 @@ export class LeatestGrant implements OnInit {
   // TODO: user ka IP kahin se lena (backend ya header se), production se pehle hardcode hatao
   private readonly userIp = '115.247.76.82';
 
-  // Numeric id -> detail + bookmark API. Auth se nahi mili to cookie key decrypt karke aati hai.
+  // Numeric id -> list + detail + bookmark API. Auth se nahi mili to cookie key decrypt karke aati hai.
   private memberId = 0;
 
-  // Cookie se: encrypted key -> list API
+  // Cookie se: encrypted key (sirf memberId resolve karne ke fallback me kaam aata hai)
   private get memberKey(): string {
     return this.auth.getMemberKey();
   }
@@ -134,7 +135,7 @@ export class LeatestGrant implements OnInit {
 
   ngOnInit(): void {
     if (this.isBrowser) {
-      // memberId pehle resolve hoga, phir list load (taaki Saved status sahi aaye)
+      // memberId pehle resolve hoga, phir list load (taaki memberId list API ko mil sake)
       this.resolveMemberId()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.loadGrants());
@@ -166,7 +167,50 @@ export class LeatestGrant implements OnInit {
   }
 
   /* =====================================================
+     NAYE API KA RESPONSE -> CARD
+     Response item: grantIndex, grantTitle, postDate, deadLineDate, grantType,
+     grantSize, donorAgency, grantLogoImage, shortIntro, friendlyUrltext
+     ===================================================== */
+  private p2(n: number): string {
+    return n < 10 ? '0' + n : '' + n;
+  }
+
+  // "May 30, 2027" -> "2027-05-30". Galat ho to ''
+  private toIso(v: unknown): string {
+    const d = new Date(String(v ?? '').trim());
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${this.p2(d.getMonth() + 1)}-${this.p2(d.getDate())}`;
+  }
+
+  private isRecent(iso: string): boolean {
+    if (!iso) return false;
+    const ms = Date.now() - new Date(iso).getTime();
+    return !isNaN(ms) && ms >= 0 && ms <= NEW_DAYS * 86400000;
+  }
+
+  private mapCard(r: any): GrantCardData {
+    const posted = this.toIso(r.postDate);
+    return {
+      id: r.grantIndex,
+      title: String(r.grantTitle ?? '').trim(),
+      url: r.friendlyUrltext ?? '',
+      deadline: this.toIso(r.deadLineDate),
+      posted,
+      donor: r.donorAgency ?? '',
+      amount: r.grantSize ?? '',
+      type: r.grantType ?? 'Grant',
+      state: 'United States', // naye list response me state nahi aati
+      description: String(r.shortIntro ?? '').trim(),
+      image: r.grantLogoImage ?? '',
+      isNew: this.isRecent(posted),
+      isFav: false,
+    } as unknown as GrantCardData;
+  }
+
+  /* =====================================================
      LIST API
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, states, issues, fromDate, toDate }
+     Response: { successCode: 1, item1: [...grants], item2: total }
      ===================================================== */
   loadGrants(): void {
     // Purani request cancel (page / filter jaldi badalne par purana response overwrite na kare)
@@ -178,39 +222,53 @@ export class LeatestGrant implements OnInit {
     this.error = '';
     this.cdr.markForCheck();
 
-    this.listSub = this.api
-      .getLatestGrants({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        // API ko poora { id, name } object chahiye, sirf id nahi
-        countries: f.state.map((s) => ({ id: s.id, name: s.name })),
-        issues: f.area.map((a) => ({ id: a.id, name: a.name })),
-        fromDate: f.from || null,
-        toDate: f.to || null,
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    // memberId pehle se resolve ho chuka hota hai, par safe rehne ke liye dobara check
+    this.listSub = this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) => {
+          const payload: any = {
+            pageIndex: this.currentPage,
+            pageSize: this.pageSize,
+            memberId: memberId ? String(memberId) : '',
+            Platform: API_PLATFORM,
+            UserIP: this.userIp,
+            ViewType: API_VIEW_TYPE,
+            // Poora { id, name } object (pehle jaisa). API sirf id maange to yahan id array kar dena.
+            states: f.state.map((s) => ({ id: s.id, name: s.name })),
+            issues: f.area.map((a) => ({ id: a.id, name: a.name })),
+            fromDate: f.from || null,
+            toDate: f.to || null,
+          };
+          return this.api.getLatestGrants(payload);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
-        next: (res) => {
+        next: (res: any) => {
+          if (res?.successCode !== 1) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          const list: any[] = res?.item1 ?? [];
+
           // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+          this.cards = list.map((r) => {
+            const card = this.mapCard(r);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          // Total: API real total deti ho to wahi lo (field naam apne response se confirm karo),
-          // warna purana approximate (pageCount * pageSize).
-          const raw = res as any;
-          const apiTotal = Number(raw?.totalCount ?? raw?.totalRecords ?? raw?.totalItems);
-          this.totalItems =
-            Number.isFinite(apiTotal) && apiTotal > 0
-              ? apiTotal
-              : (res.pageCount ?? 0) * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(res?.item2) || 0;
 
           this.loading = false;
 

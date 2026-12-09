@@ -13,24 +13,19 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Observable, Subscription, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import { Observable, Subscription, catchError, map, of, tap } from 'rxjs';
 import {
   DropdownItem,
   GrantCardData,
   GrantDetailView,
+  InsularAreaGrantsRequest,
   SortKey,
   SortOption,
 } from '../../../datatype';
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import {
-  daysBetween,
-  friendlyUrl,
-  mapDetail,
-  mapGrantToCard,
-  todayStr,
-} from '../../core/grant-utils';
+import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -38,6 +33,69 @@ import { Buttons } from '../../shared/buttons/buttons';
 
 interface InsularFilter {
   areas: DropdownItem[];
+}
+
+/* ===== InsularArea/GetInsularAreas (POST) response (is file ke liye local types) ===== */
+interface ApiGrantItem {
+  grantIndex: number;
+  grantTitle: string;
+  postDate: string; // "July 19, 2024"
+  deadLineDate: string; // "July 12, 2027"
+  grantType: string;
+  grantSize: string;
+  donorAgency: string;
+  grantLogoImage?: string;
+  shortIntro?: string;
+  friendlyUrltext: string;
+  wpIndex?: number;
+}
+
+interface ApiGrantsResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  result?: { item1: ApiGrantItem[]; item2: number };
+}
+
+// "July 19, 2024" -> "2024-07-19"
+function toIso(s?: string): string {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function cleanText(s?: string): string {
+  return (s ?? '')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mapApiGrant(g: ApiGrantItem): GrantCardData {
+  const posted = toIso(g.postDate);
+  const ageDays = posted ? (Date.now() - new Date(posted).getTime()) / 86400000 : 999;
+
+  return {
+    id: g.grantIndex,
+    title: cleanText(g.grantTitle),
+    donor: cleanText(g.donorAgency),
+    amount: g.grantSize || 'Not Available',
+    state: '',
+    category: g.grantType || 'Grant',
+    deadline: toIso(g.deadLineDate),
+    posted,
+    type: g.grantType as GrantCardData['type'],
+    description: cleanText(g.shortIntro),
+    isNew: ageDays <= 7,
+    icon: 'bi-globe-americas',
+    tone: 'orange',
+    isFav: false,
+    image: g.grantLogoImage,
+    url: (g.friendlyUrltext ?? '').trim(),
+  };
 }
 
 @Component({
@@ -121,36 +179,37 @@ export class GrantInsularArea implements OnInit {
   private favKnown = new Map<number | string, boolean>();
 
   ngOnInit(): void {
-    if (this.isBrowser) {
-      this.memberId = this.auth.getMemberId();
-      // 0 mila to encrypted key decrypt karke number memberId le aao
-      this.resolveMemberId().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
-      this.loadAreas(); // State/County page me ye line mat daalna
-      this.loadGrants();
-    }
+    if (!this.isBrowser) return;
+
+    this.loadAreas();
+
+    // Pehle numeric memberId resolve hogi, phir list load (warna payload me memberId "0" jaata)
+    this.resolveMemberId()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadGrants());
   }
 
   // memberId number nahi mila to cookie ki encrypted key ko decrypt karke nikaalo
-private resolveMemberId(): Observable<number> {
-  if (this.memberId) return of(this.memberId);
+  private resolveMemberId(): Observable<number> {
+    if (this.memberId) return of(this.memberId);
 
-  const fromAuth = this.auth.getMemberId();
-  if (fromAuth) {
-    this.memberId = fromAuth;
-    return of(fromAuth);
+    const fromAuth = this.auth.getMemberId();
+    if (fromAuth) {
+      this.memberId = fromAuth;
+      return of(fromAuth);
+    }
+
+    const key = this.memberKey;
+    if (!key) return of(0);
+
+    return this.api.decryptData(key).pipe(
+      map((res) => Number(res?.data) || 0),
+      tap((id) => {
+        if (id) this.memberId = id;
+      }),
+      catchError(() => of(0)),
+    );
   }
-
-  const key = this.memberKey;
-  if (!key) return of(0);
-
-  return this.api.decryptData(key).pipe(
-    map((res) => Number(res?.data) || 0),
-    tap((id) => {
-      if (id) this.memberId = id;
-    }),
-    catchError(() => of(0)),
-  );
-}
 
   /* =====================================================
      INSULAR AREAS API (GET, payload nahi jaata)
@@ -222,7 +281,8 @@ private resolveMemberId(): Observable<number> {
   }
 
   /* =====================================================
-     LIST API
+     LIST API  ->  POST /InsularArea/GetInsularAreas
+     Response: { successCode, result: { item1: [...], item2: total } }
      ===================================================== */
   loadGrants(): void {
     this.listSub?.unsubscribe();
@@ -233,32 +293,46 @@ private resolveMemberId(): Observable<number> {
     this.error = '';
     this.cdr.markForCheck();
 
+    // Sample ke hisaab se: numeric memberId, US-DASHBOARD, Local, areas = naam ki list
+    const payload = {
+      pageIndex: this.currentPage,
+      pageSize: this.pageSize,
+      userIp: this.userIp,
+      memberId: String(this.memberId),
+      platform: 'US-DASHBOARD',
+      viewType: 'Local',
+      areas: f.areas.map((a) => a.name),
+    } as unknown as InsularAreaGrantsRequest;
+
     this.listSub = this.api
-      .getGrantsByInsularAreas({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        areas: f.areas.map((a) => ({ id: a.id, name: a.name })),
-      })
+      .getGrantsByInsularAreas(payload)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (res) => {
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+        next: (raw) => {
+          const res = raw as unknown as ApiGrantsResponse;
+
+          if (res?.successCode !== 1 || !res.result) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.detailOpen = false;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          this.cards = (res.result.item1 ?? []).map((g) => {
+            const card = mapApiGrant(g);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          const raw = res as any;
-          const apiTotal = Number(raw?.totalCount ?? raw?.totalRecords ?? raw?.totalItems);
-          this.totalItems =
-            Number.isFinite(apiTotal) && apiTotal > 0
-              ? apiTotal
-              : (res.pageCount ?? 0) * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(res.result.item2) || this.cards.length;
 
           this.loading = false;
 
@@ -530,7 +604,7 @@ private resolveMemberId(): Observable<number> {
     this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
         case 'deadline':
-          return a.deadline.localeCompare(b.deadline);
+          return (a.deadline ?? '').localeCompare(b.deadline ?? '');
         case 'title':
           return a.title.localeCompare(b.title);
         default:

@@ -21,22 +21,37 @@ import { Api } from '../../core/api';
 import { NotiPopupService, NotiType } from '../../core/notipopup';
 import { Auth } from '../../core/auth';
 
+type Key = 'states' | 'areas';
+
+interface AlertItem {
+  id: number;
+  name: string;
+}
+
 interface PickerState {
   cfg: FundingAlertPickerConfig;
   all: string[];
-  view: string[]; // search ke baad dikhne wali list (pehle se bani hui)
+  view: string[];
   saved: string[];
   draft: string[];
   query: string;
   loading: boolean;
+  loadError: boolean;
+  authError: boolean;
+  savedLoadFailed: boolean;
 }
 
-interface ListCache {
-  names: string[];
-  ids: Map<string, number>;
+interface LoadResult {
+  items: AlertItem[];
+  failed: boolean;
+  unauthorized: boolean;
 }
 
-type Key = 'states' | 'areas';
+interface SaveResult {
+  key: Key;
+  ok: boolean;
+  message: string;
+}
 
 @Component({
   selector: 'app-funding-alert',
@@ -50,9 +65,9 @@ export class FundingAlert implements OnInit {
   private noti = inject(NotiPopupService);
   private auth = inject(Auth);
 
-  // Lists page dobara khulne par API dobara na chalein
-  private static statesCache: ListCache | null = null;
-  private static areasCache: ListCache | null = null;
+  // Only master lists are shared between visits. Saved selections always load per member.
+  private static statesCache: AlertItem[] | null = null;
+  private static areasCache: AlertItem[] | null = null;
 
   readonly text: FundingAlertPageText = FA_PAGE_TEXT;
   readonly max = FA_MAX;
@@ -62,51 +77,55 @@ export class FundingAlert implements OnInit {
   tipOpen = false;
   saving = false;
 
-  // name -> id (save ke time payload me id chahiye)
   private idMap: Record<Key, Map<string, number>> = {
     states: new Map<string, number>(),
     areas: new Map<string, number>(),
   };
 
-  // PURANA: Plain number memberId (cookie se, jaise 36). GET aur POST dono isi se chalte the.
-  // private get memberId(): number {
-  //   return this.auth.getMemberId();
-  // }
-
-  // NAYA: Save (POST) me encrypted key jati hai, jaise "q4kvSpcHhvH7Ldy5EfUsZA||"
-  // NOTE: method ka naam apne Auth service ke hisaab se check kar lena
-  private get memberKey(): string {
-    return this.auth.getMemberKey();
-  }
-
-  // NAYA: encrypted key ko decrypt karke number id (jaise 139118) banata hai.
-  // shareReplay se decrypt API sirf ek baar chalti hai (states aur areas dono share karte hain).
   private memberId$?: Observable<number>;
 
+  // Alert endpoints expect the NUMBER member ID (e.g. 36), not the encrypted member key.
+  // Prefer Auth's numeric ID; decrypt the key only if Auth does not have one.
   private getNumericMemberId(): Observable<number> {
     if (this.memberId$) return this.memberId$;
 
-    const memberKey = this.memberKey;
-    this.memberId$ = (
-      memberKey ? this.api.decryptData(memberKey).pipe(map((r) => Number(r?.data) || 0)) : of(0)
-    ).pipe(
-      catchError(() => of(0)),
+    // Optional lookup keeps this compatible with Auth versions without getMemberId().
+    const numericAuth = this.auth as Auth & { getMemberId?: () => number | string };
+    const direct = Number(numericAuth.getMemberId?.() ?? 0);
+    const key = this.auth.getMemberKey();
+
+    let source$: Observable<number>;
+    if (Number.isSafeInteger(direct) && direct > 0) {
+      source$ = of(direct);
+    } else if (key && /^\d+$/.test(key)) {
+      source$ = of(Number(key));
+    } else if (key) {
+      source$ = this.api.decryptData(key).pipe(
+        map((res) => Number(res?.data ?? res?.memberId ?? 0)),
+        catchError((error) => {
+          console.error('[FundingAlert] Member ID decrypt failed:', error);
+          return of(0);
+        }),
+      );
+    } else {
+      source$ = of(0);
+    }
+
+    this.memberId$ = source$.pipe(
+      map((id) => (Number.isSafeInteger(id) && id > 0 ? id : 0)),
       shareReplay({ bufferSize: 1, refCount: false }),
     );
     return this.memberId$;
   }
 
-  /* ---------- Notification ---------- */
   private notify(type: NotiType, title: string, message: string): void {
     this.noti.show(type, title, message);
   }
 
   ngOnInit(): void {
-    const f = MOCK_FA_SETTINGS.frequency; // Baad me: frequency ki API se
-    this.frequency = f;
-    this.savedFrequency = f;
+    this.frequency = MOCK_FA_SETTINGS.frequency;
+    this.savedFrequency = this.frequency;
 
-    // Cards turant dikh jayen (loading ke saath), data baad me bharega
     this.sections = FA_PICKERS.map((cfg) => ({
       cfg,
       all: [],
@@ -115,135 +134,216 @@ export class FundingAlert implements OnInit {
       draft: [],
       query: '',
       loading: true,
+      loadError: false,
+      authError: false,
+      savedLoadFailed: false,
     }));
 
     this.loadSection('states');
     this.loadSection('areas');
   }
 
-  /* ---------- Parsing helpers ---------- */
-  // Response me pehla array utha leta hai (countries / fundingStates / fundingIssues ...)
-  private toList(res: any): any[] {
-    if (Array.isArray(res)) return res;
-    return (Object.values(res ?? {}).find((v) => Array.isArray(v)) as any[]) ?? [];
+  // Lookup a field regardless of casing (id, Id, stateID, countryname, etc.).
+  private field(obj: Record<string, any>, aliases: string[]): any {
+    const keys = Object.keys(obj);
+    for (const alias of aliases) {
+      const found = keys.find((key) => key.toLowerCase() === alias.toLowerCase());
+      if (found !== undefined) return obj[found];
+    }
+    return undefined;
   }
 
-  // Item me se id aur name nikalta hai (id / state, id / issue ...)
-  private parseItem(x: any, hint: string): { id: number; name: string } | null {
-    if (!x || typeof x !== 'object') return null;
-    const keys = Object.keys(x);
-    const idKey = keys.find((k) => /id$/i.test(k));
-    const nameKey = keys.find((k) => /name$/i.test(k) || k.toLowerCase() === hint);
-    if (!idKey || !nameKey) return null;
+  // The master and saved endpoints use DIFFERENT response keys.
+  private responseItems(res: any, key: Key, saved: boolean): any[] {
+    const candidates = saved
+      ? key === 'states'
+        ? ['focusStates', 'fundingStates', 'states']
+        : ['focusAreas', 'focusIssues', 'fundingIssues', 'issues']
+      : key === 'states'
+        ? ['countries', 'countryStates', 'states', 'fundingStates', 'focusStates']
+        : ['fundingIssues', 'issues', 'usGrantIssues', 'issueList', 'focusAreas', 'focusIssues'];
 
-    const id = Number(x[idKey]);
-    const name = String(x[nameKey] ?? '').trim();
-    if (!name || Number.isNaN(id)) return null;
+    const sources = [res, res?.data, res?.result];
+    for (const source of sources) {
+      if (Array.isArray(source)) return source;
+      if (!source || typeof source !== 'object') continue;
+
+      for (const candidate of candidates) {
+        const value = this.field(source, [candidate]);
+        if (Array.isArray(value)) return value;
+      }
+
+      // Fallback for an unrecognized single-array wrapper.
+      const arrays = Object.values(source).filter(Array.isArray) as any[][];
+      if (arrays.length) return arrays.find((array) => array.length > 0) ?? arrays[0];
+    }
+    return [];
+  }
+
+  private parseItem(row: any, key: Key): AlertItem | null {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+
+    const namedId = this.field(row, [
+      'id',
+      key === 'states' ? 'stateId' : 'issueId',
+      'countryid',
+      'countryId',
+      'value',
+    ]);
+    const genericIdKey = Object.keys(row).find((name) => /id$/i.test(name));
+    const idValue = namedId ?? (genericIdKey ? row[genericIdKey] : undefined);
+    const nameValue = this.field(
+      row,
+      key === 'states'
+        ? ['state', 'stateName', 'countryname', 'countryName', 'name']
+        : ['issue', 'issueName', 'issueTitle', 'fundingIssue', 'fundingIssueName', 'name', 'title'],
+    );
+
+    const id = Number(idValue);
+    const name = String(nameValue ?? '').trim();
+    if (!Number.isSafeInteger(id) || id <= 0 || !name) return null;
     return { id, name };
   }
 
-  private parseList(res: any, hint: string): ListCache {
-    const ids = new Map<string, number>();
-    const names: string[] = [];
-    for (const x of this.toList(res)) {
-      const item = this.parseItem(x, hint);
-      if (!item || ids.has(item.name)) continue;
-      ids.set(item.name, item.id);
-      names.push(item.name);
+  private parseList(res: any, key: Key, saved: boolean): AlertItem[] {
+    const byId = new Set<number>();
+    const byName = new Set<string>();
+    const items: AlertItem[] = [];
+
+    for (const raw of this.responseItems(res, key, saved)) {
+      const item = this.parseItem(raw, key);
+      if (!item || byId.has(item.id) || byName.has(item.name.toLowerCase())) continue;
+      items.push(item);
+      byId.add(item.id);
+      byName.add(item.name.toLowerCase());
     }
-    return { names, ids };
+    return items;
   }
 
-  /* ---------- Per-card config ---------- */
   private listReq(key: Key): Observable<any> {
+    // These MUST be the full catalogs; GetAlertStates/GetAlertAreas only contain saved items.
     return key === 'states' ? this.api.getStates() : this.api.getIssues();
   }
 
-  // PURANA
-  // private savedReq(key: Key): Observable<any> {
-  //   const id = this.memberId;
-  //   if (!id) return of(null);
-  //   return key === 'states' ? this.api.getAlertStates(id) : this.api.getAlertAreas(id);
-  // }
-
-  // NAYA: Member ke saved states / areas (id nahi mili to kuch select nahi dikhega)
   private savedReq(key: Key): Observable<any> {
     return this.getNumericMemberId().pipe(
-      switchMap((id) => {
-        if (!id) return of(null);
-        return key === 'states' ? this.api.getAlertStates(id) : this.api.getAlertAreas(id);
+      switchMap((memberId) => {
+        if (!memberId) return of(null);
+        return key === 'states'
+          ? this.api.getAlertStates(memberId)
+          : this.api.getAlertAreas(memberId);
       }),
     );
   }
 
-  // Server ke response se sirf naam nikaalta hai
-  private parseSaved(res: any, hint: string): string[] {
-    return this.toList(res)
-      .map((x) => this.parseItem(x, hint)?.name)
-      .filter((n): n is string => !!n);
-  }
-
-  private hint(key: Key): 'state' | 'issue' {
-    return key === 'states' ? 'state' : 'issue';
-  }
-
-  private getCache(key: Key): ListCache | null {
+  private getCache(key: Key): AlertItem[] | null {
     return key === 'states' ? FundingAlert.statesCache : FundingAlert.areasCache;
   }
 
-  private setCache(key: Key, c: ListCache): void {
-    if (key === 'states') FundingAlert.statesCache = c;
-    else FundingAlert.areasCache = c;
+  private setCache(key: Key, items: AlertItem[]): void {
+    if (key === 'states') FundingAlert.statesCache = items;
+    else FundingAlert.areasCache = items;
   }
 
-  /* ---------- Load (har card alag, jo pehle aaye wo pehle dikhe) ---------- */
   private loadSection(key: Key): void {
+    const section = this.section(key);
+    if (!section) return;
+    section.loading = true;
+    section.loadError = false;
+    section.authError = false;
+    section.savedLoadFailed = false;
     const cached = this.getCache(key);
 
-    const list$: Observable<ListCache> = cached
-      ? of(cached)
+    const master$: Observable<LoadResult> = cached
+      ? of({ items: cached, failed: false, unauthorized: false })
       : this.listReq(key).pipe(
-          map((res) => this.parseList(res, this.hint(key))),
-          tap((c) => c.names.length && this.setCache(key, c)),
+          map((res): LoadResult => {
+            const items = this.parseList(res, key, false);
+            if (!items.length) {
+              console.warn(`[FundingAlert] ${key} master list has no usable items`, res);
+            }
+            return { items, failed: !items.length, unauthorized: false };
+          }),
+          tap((result) => {
+            if (result.items.length) this.setCache(key, result.items);
+          }),
+          catchError((error) => {
+            console.error(`[FundingAlert] ${key} master API failed:`, error);
+            return of({ items: [], failed: true, unauthorized: error?.status === 401 });
+          }),
         );
 
-    // Saved wali API fail ho jaye to bhi list dikhni chahiye (bas kuch selected nahi hoga)
-    const saved$ = this.savedReq(key).pipe(
-      map((res) => this.parseSaved(res, this.hint(key))),
-      catchError(() => of([] as string[])),
+    const selected$: Observable<LoadResult> = this.savedReq(key).pipe(
+      map(
+        (res): LoadResult => ({
+          items: this.parseList(res, key, true),
+          failed: false,
+          unauthorized: false,
+        }),
+      ),
+      catchError((error) => {
+        console.error(`[FundingAlert] ${key} saved API failed:`, error);
+        return of({ items: [], failed: true, unauthorized: error?.status === 401 });
+      }),
     );
 
-    forkJoin([list$, saved$]).subscribe({
-      next: ([c, saved]) => this.fill(key, c, saved),
-      error: () => {
-        const sec = this.section(key);
-        if (sec) sec.loading = false;
-        this.notify('error', 'Load failed', `Could not load ${key}. Please refresh the page.`);
+    forkJoin({ master: master$, selected: selected$ }).subscribe({
+      next: ({ master, selected }) => this.fill(key, master, selected),
+      error: (error) => {
+        console.error(`[FundingAlert] ${key} unexpected load error:`, error);
+        section.loading = false;
+        section.loadError = true;
+        section.savedLoadFailed = true;
         this.cdr.detectChanges();
       },
     });
   }
 
-  private fill(key: Key, c: ListCache, savedNames: string[]): void {
-    const sec = this.section(key);
-    if (!sec) return;
+  private fill(key: Key, master: LoadResult, selected: LoadResult): void {
+    const section = this.section(key);
+    if (!section) return;
 
-    // Debug ke liye (tick na aaye to console dekho, kaam hone ke baad hata dena)
-    // console.log(key, 'saved from API:', savedNames, 'list has:', c.names.length);
+    const items = [...master.items];
+    const nameById = new Map(items.map((item) => [item.id, item.name]));
+    const seenNames = new Set(items.map((item) => item.name.toLowerCase()));
+    const selectedNames: string[] = [];
 
-    this.idMap[key] = c.ids;
-    sec.all = c.names;
-    sec.view = c.names;
-    sec.loading = false;
+    for (const saved of selected.items) {
+      const displayName = nameById.get(saved.id) ?? saved.name;
+      if (!seenNames.has(displayName.toLowerCase())) {
+        items.push({ id: saved.id, name: displayName });
+        seenNames.add(displayName.toLowerCase());
+      }
+      selectedNames.push(displayName);
+    }
 
-    // Jo member ne pehle select kiya tha wo tick dikhao
-    const saved = savedNames.filter((v) => c.ids.has(v)).slice(0, FA_MAX);
-    sec.saved = saved;
-    sec.draft = [...saved];
+    this.idMap[key] = new Map(items.map((item) => [item.name, item.id]));
+    section.all = items.map((item) => item.name);
+    section.saved = [...new Set(selectedNames)].slice(0, this.max);
+    section.draft = [...section.saved];
+    section.loading = false;
+    section.loadError = master.failed || selected.failed;
+    section.authError = master.unauthorized || selected.unauthorized;
+    section.savedLoadFailed = selected.failed;
+    this.applySearch(section);
     this.cdr.detectChanges();
   }
 
-  /* ---------- Getters ---------- */
+  get hasAuthorizationError(): boolean {
+    return this.sections.some((s) => s.authError);
+  }
+
+  get cannotSave(): boolean {
+    return this.saving || this.sections.some((s) => s.loading || s.savedLoadFailed || s.authError);
+  }
+
+  retryLoad(): void {
+    // Re-read login state when user has authenticated again.
+    this.memberId$ = undefined;
+    this.loadSection('states');
+    this.loadSection('areas');
+  }
+
   get statesCount(): number {
     return this.section('states')?.draft.length ?? 0;
   }
@@ -252,198 +352,245 @@ export class FundingAlert implements OnInit {
     return this.section('areas')?.draft.length ?? 0;
   }
 
+  private isChanged(section: PickerState): boolean {
+    return [...section.draft].sort().join('|') !== [...section.saved].sort().join('|');
+  }
+
   get dirty(): boolean {
-    if (this.frequency !== this.savedFrequency) return true;
-    return this.sections.some(
-      (s) => [...s.draft].sort().join('|') !== [...s.saved].sort().join('|'),
-    );
+    return this.sections.some((section) => this.isChanged(section));
   }
 
-  /* ---------- Picker helpers ---------- */
   private section(key: string): PickerState | undefined {
-    return this.sections.find((s) => s.cfg.key === key);
+    return this.sections.find((section) => section.cfg.key === key);
   }
 
-  trackByKey = (_: number, s: PickerState) => s.cfg.key;
-  trackByName = (_: number, v: string) => v;
+  trackByKey = (_: number, section: PickerState) => section.cfg.key;
+  trackByName = (_: number, name: string) => name;
 
-  onSearch(s: PickerState, e: Event): void {
-    s.query = (e.target as HTMLInputElement).value;
-    const q = s.query.trim().toLowerCase();
-    s.view = q ? s.all.filter((x) => x.toLowerCase().includes(q)) : s.all;
+  private applySearch(section: PickerState): void {
+    const query = section.query.trim().toLowerCase();
+    section.view = query
+      ? section.all.filter((name) => name.toLowerCase().includes(query))
+      : [...section.all];
   }
 
-  isSelected(s: PickerState, v: string): boolean {
-    return s.draft.includes(v);
+  onSearch(section: PickerState, event: Event): void {
+    section.query = (event.target as HTMLInputElement).value;
+    this.applySearch(section);
   }
 
-  isFull(s: PickerState): boolean {
-    return s.draft.length >= this.max;
+  isSelected(section: PickerState, name: string): boolean {
+    return section.draft.includes(name);
   }
 
-  isNew(s: PickerState, v: string): boolean {
-    return !s.saved.includes(v);
+  isFull(section: PickerState): boolean {
+    return section.draft.length >= this.max;
   }
 
-  /* ---------- Single checkbox / chip remove ---------- */
-  toggle(s: PickerState, v: string, e?: Event): void {
-    const i = s.draft.indexOf(v);
+  isNew(section: PickerState, name: string): boolean {
+    return !section.saved.includes(name);
+  }
 
-    if (i >= 0) {
-      s.draft.splice(i, 1);
+  toggle(section: PickerState, name: string, event?: Event): void {
+    const index = section.draft.indexOf(name);
+    if (index >= 0) {
+      section.draft.splice(index, 1);
       return;
     }
-
-    if (this.isFull(s)) {
-      if (e) (e.target as HTMLInputElement).checked = false; // checkbox wapas uncheck
+    if (this.isFull(section)) {
+      if (event) (event.target as HTMLInputElement).checked = false;
       this.notify(
         'warning',
         'Limit reached',
-        `You can select only ${this.max} ${s.cfg.noun}. Remove one to add another.`,
+        `You can select only ${this.max} ${section.cfg.noun}. Remove one to add another.`,
       );
       return;
     }
-
-    s.draft.push(v);
+    section.draft.push(name);
   }
 
-  /* ---------- Select All ---------- */
-  private selectedInList(s: PickerState, list: string[]): number {
-    return list.filter((v) => s.draft.includes(v)).length;
+  private selectedInList(section: PickerState, list: string[]): number {
+    return list.filter((name) => section.draft.includes(name)).length;
   }
 
-  allChecked(s: PickerState, list: string[]): boolean {
-    if (!list.length) return false;
-    return this.selectedInList(s, list) >= Math.min(list.length, this.max);
+  allChecked(section: PickerState, list: string[]): boolean {
+    return !!list.length && this.selectedInList(section, list) >= Math.min(list.length, this.max);
   }
 
-  someChecked(s: PickerState, list: string[]): boolean {
-    return this.selectedInList(s, list) > 0 && !this.allChecked(s, list);
+  someChecked(section: PickerState, list: string[]): boolean {
+    return this.selectedInList(section, list) > 0 && !this.allChecked(section, list);
   }
 
-  toggleAll(s: PickerState, list: string[], e: Event): void {
-    if (this.allChecked(s, list)) {
-      s.draft = s.draft.filter((v) => !list.includes(v));
+  toggleAll(section: PickerState, list: string[], event: Event): void {
+    if (this.allChecked(section, list)) {
+      section.draft = section.draft.filter((name) => !list.includes(name));
       return;
     }
-
     let skipped = false;
-    for (const v of list) {
-      if (s.draft.includes(v)) continue;
-      if (this.isFull(s)) {
+    for (const name of list) {
+      if (section.draft.includes(name)) continue;
+      if (this.isFull(section)) {
         skipped = true;
         break;
       }
-      s.draft.push(v);
+      section.draft.push(name);
     }
-
     if (skipped) {
       this.notify(
         'warning',
         'Limit reached',
-        `Only ${this.max} ${s.cfg.noun} can be selected, so the first ${this.max} were picked.`,
+        `You can select only ${this.max} ${section.cfg.noun}.`,
       );
     }
-    (e.target as HTMLInputElement).checked = this.allChecked(s, list);
+    (event.target as HTMLInputElement).checked = this.allChecked(section, list);
   }
 
-  clearAll(s: PickerState): void {
-    s.draft = [];
+  clearAll(section: PickerState): void {
+    section.draft = [];
   }
 
-  /* ---------- Save / Discard ---------- */
+  private readSaveResponse(key: Key, response: any): SaveResult {
+    const ok =
+      response?.successCode === 1 ||
+      (response?.successCode == null && (response?.status === 1 || response?.status === 200));
+    return { key, ok, message: String(response?.message ?? '') };
+  }
+
+  private saveRequest(key: Key, request$: Observable<any>): Observable<SaveResult> {
+    return request$.pipe(
+      map((response) => this.readSaveResponse(key, response)),
+      catchError((error) => {
+        console.error(`[FundingAlert] ${key} save failed:`, error);
+        return of({
+          key,
+          ok: false,
+          message:
+            error?.status === 401
+              ? '401 Unauthorized: sign in and verify API credentials.'
+              : String(error?.error?.message ?? error?.message ?? 'Request failed'),
+        });
+      }),
+    );
+  }
+
   save(): void {
     if (this.saving) return;
 
-    const st = this.section('states');
-    const ar = this.section('areas');
-    if (!st || !ar) return;
-
-    // PURANA: number memberId
-    // const memberId = this.memberId;
-    // if (!memberId) {
-    //   this.notify('error', 'Save failed', 'Could not find your account. Please sign in again.');
-    //   return;
-    // }
-
-    // NAYA: encrypted member key
-    const memberKey = this.memberKey;
-    if (!memberKey) {
-      this.notify('error', 'Save failed', 'Could not find your account. Please sign in again.');
+    const states = this.section('states');
+    const areas = this.section('areas');
+    if (!states || !areas) return;
+    if (this.cannotSave) {
+      this.notify(
+        'error',
+        'Cannot save',
+        'Please sign in and retry loading the saved alerts first.',
+      );
       return;
     }
 
-    // Har baar jo abhi selected hai wahi poora jata hai (remove ki alag API nahi hai)
-    const focusStates = st.draft.map((name) => ({
-      id: this.idMap['states'].get(name) as number,
+    const changedStates = this.isChanged(states);
+    const changedAreas = this.isChanged(areas);
+    if (!changedStates && !changedAreas) return;
+
+    const focusStates = states.draft.map((name) => ({
+      id: this.idMap.states.get(name),
       state: name,
     }));
-    const focusIssues = ar.draft.map((name) => ({
-      id: this.idMap['areas'].get(name) as number,
+    const focusIssues = areas.draft.map((name) => ({
+      id: this.idMap.areas.get(name),
       issue: name,
     }));
 
-    // PURANA
-    // const base = { memberId: String(memberId), clientIP: '' };
-
-    // NAYA
-    const base = { memberId: memberKey, ClientIP: '' };
+    if (
+      focusStates.some((item) => item.id === undefined) ||
+      focusIssues.some((item) => item.id === undefined)
+    ) {
+      this.notify('error', 'Save failed', 'Some selections have missing IDs. Refresh the page.');
+      return;
+    }
 
     this.saving = true;
-
-    // PURANA
-    // forkJoin([
-    //   this.api.addAlertStates({ ...base, focusIssues: [], focusStates }),
-    //   this.api.addAlertAreas({ ...base, focusIssues, focusStates: [] }),
-    // ])
-
-    // NAYA
-    forkJoin([
-      // States: focusIssues khali
-      this.api.addAlertStates({ ...base, focusIssues: [], focusStates }),
-      // Areas: focusStates khali, focusCountries khali
-      this.api.addAlertAreas({ ...base, focusCountries: [], focusIssues, focusStates: [] }),
-    ])
+    this.getNumericMemberId()
       .pipe(
+        switchMap((memberId): Observable<SaveResult[] | null> => {
+          if (!memberId) {
+            this.notify('error', 'Save failed', 'Could not find your member ID. Sign in again.');
+            return of(null);
+          }
+
+          const base = { memberId: String(memberId), clientIP: '' };
+          const requests: Observable<SaveResult>[] = [];
+
+          if (changedStates) {
+            requests.push(
+              this.saveRequest(
+                'states',
+                this.api.addAlertStates({
+                  ...base,
+                  focusStates: focusStates as { id: number; state: string }[],
+                  focusIssues: [],
+                }),
+              ),
+            );
+          }
+
+          if (changedAreas) {
+            requests.push(
+              this.saveRequest(
+                'areas',
+                this.api.addAlertAreas({
+                  ...base,
+                  focusStates: [],
+                  focusIssues: focusIssues as { id: number; issue: string }[],
+                }),
+              ),
+            );
+          }
+          return forkJoin(requests);
+        }),
         finalize(() => {
           this.saving = false;
           this.cdr.detectChanges();
         }),
       )
       .subscribe({
-        next: ([statesRes, areasRes]) => {
-          // PURANA
-          // if (statesRes?.successCode === 1 && areasRes?.successCode === 1) { ... }
+        next: (results) => {
+          if (!results) return;
 
-          // NAYA: naye APIs me status aata hai, purane me successCode tha. Dono chalenge.
-          const ok = (r: any) => r?.status === 1 || r?.successCode === 1;
+          for (const result of results) {
+            if (!result.ok) continue;
+            const section = this.section(result.key);
+            if (section) section.saved = [...section.draft];
+          }
 
-          if (ok(statesRes) && ok(areasRes)) {
-            this.savedFrequency = this.frequency; // frequency ki API abhi nahi hai
-            this.sections.forEach((s) => (s.saved = [...s.draft])); // draft hi ab saved hai
+          const failures = results.filter((result) => !result.ok);
+          if (failures.length === 0) {
             this.notify('success', 'Saved', this.text.savedToast);
           } else {
-            const failed = !ok(statesRes) ? statesRes : areasRes;
             this.notify(
               'error',
               'Save failed',
-              failed?.message || 'Could not save changes. Please try again.',
+              failures
+                .map((result) => `${result.key}: ${result.message || 'Unable to save'}`)
+                .join('; '),
             );
           }
+          this.cdr.detectChanges();
         },
-        error: () =>
-          this.notify('error', 'Save failed', 'Could not save changes. Please try again.'),
+        error: (error) => {
+          console.error('[FundingAlert] Save failed:', error);
+          this.notify('error', 'Save failed', 'Could not save changes. Please try again.');
+        },
       });
   }
 
   discard(): void {
-    this.sections.forEach((s) => (s.draft = [...s.saved]));
+    this.sections.forEach((section) => (section.draft = [...section.saved]));
     this.frequency = this.savedFrequency;
   }
 
-  /* ---------- Tooltip ---------- */
-  toggleTip(e: Event): void {
-    e.stopPropagation();
+  toggleTip(event: Event): void {
+    event.stopPropagation();
     this.tipOpen = !this.tipOpen;
   }
 
@@ -452,7 +599,6 @@ export class FundingAlert implements OnInit {
     this.tipOpen = false;
   }
 
-  /* ---------- Tutorial ---------- */
   openTutorial(): void {
     if (this.text.tutorialUrl) window.open(this.text.tutorialUrl, '_blank');
   }

@@ -5,7 +5,6 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
-  AdvanceGrantApiItem,
   AdvanceSearchRequest,
   AdvancedFilterValue,
   DropdownItem,
@@ -60,6 +59,30 @@ interface SavedSearch {
 }
 
 const SAVED_KEY = 'advSavedSearches';
+
+const USER_IP = '115.247.76.82'; // TODO: real IP
+
+// AdvanceGrantsSearch response (item1/item2 top level par aate hain)
+interface AdvanceApiItem {
+  grantIndex: number;
+  grantTitle: string;
+  postDate: string;
+  deadLineDate: string;
+  grantType: string;
+  grantSize: string;
+  donorAgency: string;
+  grantLogoImage?: string;
+  shortIntro?: string;
+  friendlyUrltext: string;
+}
+
+interface AdvanceApiResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  item1?: AdvanceApiItem[];
+  item2?: number;
+}
 
 @Component({
   selector: 'app-advance-search',
@@ -336,7 +359,7 @@ export class AdvanceSearch {
   }
 
   /* ---------- API call ---------- */
-  private buildPayload(): AdvanceSearchRequest {
+  private buildPayload(memberId: number): AdvanceSearchRequest {
     const s = this.applied;
     const f = this.filters;
 
@@ -345,12 +368,10 @@ export class AdvanceSearch {
     let toDate: string | null = null;
 
     if (f.from || f.to) {
-      // Date filter (Closing in N days bhi yahin se aata hai: deadline, aaj -> aaj+N)
       filterBy = f.dateBy === 'deadline' ? 'DD' : 'PD';
       fromDate = f.from || null;
       toDate = f.to || null;
     } else if (s.closingSoon) {
-      // Safety: filter ref na mile to bhi closing range chali jaye
       filterBy = 'DD';
       fromDate = this.today();
       toDate = this.plusDays(this.closingDays);
@@ -360,20 +381,17 @@ export class AdvanceSearch {
     const types = f.grantTypes ?? [];
     const grantTypes = types.length === ADV_GRANT_TYPES.length ? [] : types;
 
+    // Sample jaisa payload: sirf ek set keys (Platform / UserIP / ViewType)
     return {
       pageIndex: this.page,
       pageSize: this.pageSize,
-      userIp: '',
-      memberId: '',
-      platform: 'NEW',
-      viewType: 'LOCAL',
-
+      memberId: String(memberId),
+      Platform: 'US-DASHBOARD',
+      UserIP: USER_IP,
+      ViewType: 'Local',
       filterBy,
       fromDate,
       toDate,
-      Platform: 'US-DASHBOARD',
-      ViewType: 'Local',
-      UserIP: '',
       SearchText: s.keyword.trim(),
       deadlineFreeGrants: s.ongoingGrants ?? false,
       includeExpired: s.includeExpired,
@@ -382,7 +400,7 @@ export class AdvanceSearch {
       grantSizes: f.grantSizes ?? [],
       grantTypes,
       donors: this.toNames(f.donors, this.donors),
-    };
+    } as unknown as AdvanceSearchRequest;
   }
 
   private fetch(): void {
@@ -390,44 +408,49 @@ export class AdvanceSearch {
     this.loading = true;
     this.error = '';
 
-    this.searchSub = this.api.advanceGrantsSearch(this.buildPayload()).subscribe({
-      next: (res) => {
-        if (res?.successCode === 1 || res?.status === 200) {
-          this.results = this.sorted((res.item1 ?? []).map((x) => this.toCard(x)));
-          this.total = res.item2 ?? 0;
-        } else {
+    // Pehle numeric memberId resolve, phir search
+    this.searchSub = this.resolveMemberId()
+      .pipe(switchMap((id) => this.api.advanceGrantsSearch(this.buildPayload(id))))
+      .subscribe({
+        next: (raw) => {
+          const res = raw as unknown as AdvanceApiResponse;
+
+          if (res?.successCode === 1) {
+            this.results = this.sorted((res.item1 ?? []).map((x) => this.toCard(x)));
+            this.total = res.item2 ?? 0;
+          } else {
+            this.results = [];
+            this.total = 0;
+            this.error = res?.message || 'Something went wrong, please try again';
+          }
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
           this.results = [];
           this.total = 0;
-          this.error = res?.message || 'Kuch galat ho gaya, dobara try karo';
-        }
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
-      error: () => {
-        this.results = [];
-        this.total = 0;
-        this.error = 'Server se data nahi aaya, dobara try karo';
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
-    });
+          this.error = 'Could not load data from server, please try again';
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+      });
   }
-
-  private toCard(x: AdvanceGrantApiItem): GrantCardData {
+  private toCard(x: AdvanceApiItem): GrantCardData {
     return {
-      id: x.id,
-      title: x.title,
+      id: x.grantIndex,
+      title: (x.grantTitle ?? '').trim(),
       donor: (x.donorAgency ?? '').trim(),
-      amount: x.grantSize,
-      state: '', // API me state / area nahi aata
+      amount: x.grantSize || 'Not Available',
+      state: '',
       category: '',
-      deadline: this.toIso(x.deadline),
-      posted: this.toIso(x.posted),
-      type: x.category as GrantCardData['type'],
+      deadline: this.toIso(x.deadLineDate),
+      posted: this.toIso(x.postDate),
+      type: x.grantType as GrantCardData['type'],
+      description: (x.shortIntro ?? '').trim(),
       icon: '',
       tone: '',
-      image: x.image,
-      url: x.url,
+      image: x.grantLogoImage,
+      url: (x.friendlyUrltext ?? '').trim(),
     };
   }
 
@@ -505,12 +528,13 @@ export class AdvanceSearch {
 
     this.resolveMemberId()
       .pipe(
-        switchMap((memberId) =>
-          !memberId
-            ? of(null)
-            : slug
-              ? this.api.getUsGrantDetail({ friendlyURL: slug, memberId, referenceId: 0 })
-              : of({}), // slug nahi hai to check skip, seedha save
+        switchMap(
+          (memberId) =>
+            !memberId
+              ? of(null)
+              : slug
+                ? this.api.getUsGrantDetail({ friendlyURL: slug, memberId, referenceId: 0 })
+                : of({}), // slug nahi hai to check skip, seedha save
         ),
         takeUntilDestroyed(this.destroyRef),
       )

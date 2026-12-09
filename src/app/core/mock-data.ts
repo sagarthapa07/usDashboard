@@ -645,7 +645,7 @@ export const MOCK_MAIN_MENU: MenuEntry[] = [
   { type: 'label', label: 'Menu' },
   { type: 'link', label: 'Dashboard', key: 'dash', icon: 'bi-grid-1x2' },
   { type: 'drill', label: 'Grants', panel: 'grants', icon: 'bi-folder2' },
-  { type: 'drill', label: 'Resources', panel: 'resources', icon: 'bi-book' },
+  // { type: 'drill', label: 'Resources', panel: 'resources', icon: 'bi-book' },
   { type: 'link', label: 'Donor Search', key: 'dnr', icon: 'bi-bank' },
   { type: 'link', label: 'Advanced Search', key: 'adv', icon: 'bi-search' },
   { type: 'drill', label: 'Alerts', panel: 'alerts', icon: 'bi-bell', badge: 3 },
@@ -654,10 +654,10 @@ export const MOCK_MAIN_MENU: MenuEntry[] = [
 
   { type: 'label', label: 'My Workspace' },
   { type: 'link', label: 'My Grants', key: 'mg', icon: 'bi-clipboard' },
-  { type: 'link', label: 'My Favorites', key: 'fav', icon: 'bi-heart' },
-  { type: 'link', label: 'My Archives', key: 'arch', icon: 'bi-archive' },
+  // { type: 'link', label: 'My Favorites', key: 'fav', icon: 'bi-heart' },
+  // { type: 'link', label: 'My Archives', key: 'arch', icon: 'bi-archive' },
   { type: 'link', label: 'Saved Searches', key: 'ss', icon: 'bi-bookmark' },
-  { type: 'link', label: 'Download History', key: 'dl', icon: 'bi-download' },
+  // { type: 'link', label: 'Download History', key: 'dl', icon: 'bi-download' },
   { type: 'link', label: 'My Invoices', key: 'inv', icon: 'bi-file-earmark-text' },
 
   { type: 'label', label: 'Account' },

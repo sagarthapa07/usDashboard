@@ -24,13 +24,7 @@ import {
 } from '../../../datatype';
 import { IND_SORT_OPTIONS } from '../../core/mock-data';
 import { Auth } from '../../core/auth';
-import {
-  daysBetween,
-  friendlyUrl,
-  mapDetail,
-  mapGrantToCard,
-  todayStr,
-} from '../../core/grant-utils';
+import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -44,6 +38,69 @@ interface IndFilter {
   area: DropdownItem[];
   from: string;
   to: string;
+}
+
+/* ===== USEntitiesSearch response (is file ke liye local types) ===== */
+interface EntityGrantItem {
+  grantIndex: number;
+  grantTitle: string;
+  postDate: string; // "November 01, 2022"
+  deadLineDate: string; // "November 23, 2027"
+  grantType: string;
+  grantSize: string;
+  donorAgency: string;
+  grantLogoImage?: string;
+  shortIntro?: string;
+  friendlyUrltext: string;
+  wpIndex?: number;
+}
+
+interface EntityGrantsResponse {
+  status: number;
+  message: string;
+  successCode: number;
+  result?: { item1: EntityGrantItem[]; item2: number };
+}
+
+// "November 01, 2022" -> "2022-11-01"
+function toIso(s?: string): string {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function cleanText(s?: string): string {
+  return (s ?? '')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mapEntityGrant(g: EntityGrantItem): GrantCardData {
+  const posted = toIso(g.postDate);
+  const ageDays = posted ? (Date.now() - new Date(posted).getTime()) / 86400000 : 999;
+
+  return {
+    id: g.grantIndex,
+    title: cleanText(g.grantTitle),
+    donor: cleanText(g.donorAgency),
+    amount: g.grantSize || 'Not Available',
+    state: '',
+    category: g.grantType || 'Grant',
+    deadline: toIso(g.deadLineDate),
+    posted,
+    type: g.grantType as GrantCardData['type'],
+    description: cleanText(g.shortIntro),
+    isNew: ageDays <= 7,
+    icon: 'bi-person',
+    tone: 'purple',
+    isFav: false,
+    image: g.grantLogoImage,
+    url: (g.friendlyUrltext ?? '').trim(),
+  };
 }
 
 @Component({
@@ -70,18 +127,8 @@ export class GrantsForINDI implements OnInit {
   // TODO: user ka IP kahin se lena
   private readonly userIp = '115.247.76.82';
 
-  // Cookie se: numeric id -> detail + bookmark API
+  // Cookie se: numeric id -> list + detail + bookmark API
   private memberId = 0;
-
-  // Cookie se: encrypted key -> list API
-  private get memberKey(): string {
-    return this.auth.getMemberKey();
-  }
-
-  // Cookie se: "NEW" / "APP" etc.
-  private get platform(): string {
-    return this.auth.getPlatform();
-  }
 
   sortOptions: SortOption[] = IND_SORT_OPTIONS;
 
@@ -90,10 +137,7 @@ export class GrantsForINDI implements OnInit {
   /* ===== LIST STATE ===== */
   cards: GrantCardData[] = [];
   pagedCards: GrantCardData[] = [];
-  // Pagination component ke liye (pageCount * pageSize). Asli total API nahi deti.
   totalItems = 0;
-  // API se aaya total pages (label me "Page X of Y" ke liye)
-  pageCount = 0;
   loading = false;
   error = '';
 
@@ -130,7 +174,8 @@ export class GrantsForINDI implements OnInit {
   }
 
   /* =====================================================
-     LIST API  ->  POST /Grant/USEntitiesSearch
+     LIST API  ->  POST /USGrants/USEntitiesSearch
+     Response: { successCode, result: { item1: [...], item2: total } }
      ===================================================== */
   loadGrants(): void {
     this.listSub?.unsubscribe();
@@ -145,9 +190,9 @@ export class GrantsForINDI implements OnInit {
       pageIndex: this.currentPage,
       pageSize: this.pageSize,
       userIp: this.userIp,
-      memberId: this.memberKey,
-      platform: this.platform, // cookie se
-      viewType: 'LOCAL',
+      memberId: String(this.memberId),
+      platform: 'US-DASHBOARD',
+      viewType: 'Local',
       entityType: this.audience,
     };
 
@@ -161,17 +206,31 @@ export class GrantsForINDI implements OnInit {
       .getEntityGrants(payload)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (res) => {
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+        next: (raw) => {
+          const res = raw as unknown as EntityGrantsResponse;
+
+          if (res?.successCode !== 1 || !res.result) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.detailOpen = false;
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          this.cards = (res.result.item1 ?? []).map((g) => {
+            const card = mapEntityGrant(g);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          // API sirf pageCount deti hai: wahi source of truth
-          this.pageCount = res.pageCount ?? 0;
-          this.totalItems = this.pageCount * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(res.result.item2) || this.cards.length;
 
           this.loading = false;
 
@@ -179,8 +238,7 @@ export class GrantsForINDI implements OnInit {
           this.detail = null;
           this.detailOpen = false;
 
-          // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
-          // to bekaar API call mat karo
+          // Mobile par detail panel nahi dikhta, to API call mat karo
           if (!this.isMobile) {
             this.loadDetail(this.selected);
           }
@@ -191,7 +249,6 @@ export class GrantsForINDI implements OnInit {
           this.cards = [];
           this.pagedCards = [];
           this.totalItems = 0;
-          this.pageCount = 0;
           this.selectedId = null;
           this.detail = null;
           this.detailOpen = false;
@@ -309,7 +366,6 @@ export class GrantsForINDI implements OnInit {
     g.isFav = r.isFavorite;
     this.favKnown.set(g.id, r.isFavorite);
 
-    // ⚠️ favoriteId ka field naam apne real response ke hisaab se confirm karo
     const favId = Number(r.favoriteId ?? r.bookmarkId ?? 0);
     if (r.isFavorite && favId) this.favoriteIds.set(g.id, favId);
     if (!r.isFavorite) this.favoriteIds.delete(g.id);
@@ -443,7 +499,7 @@ export class GrantsForINDI implements OnInit {
     this.pagedCards = [...this.cards].sort((a, b) => {
       switch (this.sortKey) {
         case 'deadline':
-          return a.deadline.localeCompare(b.deadline);
+          return (a.deadline ?? '').localeCompare(b.deadline ?? '');
         case 'title':
           return a.title.localeCompare(b.title);
         default:
@@ -480,7 +536,6 @@ export class GrantsForINDI implements OnInit {
   /* =====================================================
      MOBILE helpers
      ===================================================== */
-  // Mobile/tablet: breakpoint 900px (grants-for-busi / org jaisa)
   private get isMobile(): boolean {
     return (
       this.isBrowser &&
@@ -489,7 +544,6 @@ export class GrantsForINDI implements OnInit {
     );
   }
 
-  // Rotate / resize karke desktop layout aaye to detail load ho jaye
   @HostListener('window:resize')
   onResize(): void {
     if (!this.isMobile && this.selected && !this.detail && !this.detailLoading) {
@@ -534,15 +588,11 @@ export class GrantsForINDI implements OnInit {
     this.sortCards();
   }
 
-  // Card click
   onSelect(g: GrantCardData): void {
-    // Mobile: preview/detail panel nahi, seedha full details page
     if (this.isMobile) {
       this.onView(g);
       return;
     }
-
-    // Desktop: pehle jaisa right side preview panel
     this.selectedId = g.id;
     this.loadDetail(g);
   }
@@ -558,7 +608,6 @@ export class GrantsForINDI implements OnInit {
     this.loadGrants();
   }
 
-  // Full details page (same route jo "View Full Details" button use karta hai)
   onView(g: GrantCardData): void {
     this.router.navigate(['/grant', friendlyUrl(g.url) || g.id]);
   }

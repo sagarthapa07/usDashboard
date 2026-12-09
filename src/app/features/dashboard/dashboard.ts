@@ -17,12 +17,7 @@ import { Observable } from 'rxjs';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { NotiPopupService, NotiType } from '../../core/notipopup';
-import {
-  AddBookmarkRequest,
-  GrantsPagingItem,
-  RegisteredMember,
-  RemoveBookmarkRequest,
-} from '../../../datatype';
+import { AddBookmarkRequest, GrantsPagingItem, RemoveBookmarkRequest } from '../../../datatype';
 import { MENU_ROUTES } from '../../core/mock-data';
 
 interface CalCell {
@@ -35,6 +30,7 @@ interface CalCell {
 
 // Membership card ka poora data (API ke member se banta hai)
 interface MembershipView {
+  name: string; // member ka naam
   plan: string; // "GrantsforUS Member Plan"
   note: string; // "$9.99 auto-renewal" ('' = koi note nahi)
   expiry: Date;
@@ -46,6 +42,10 @@ interface MembershipView {
   renewSoon: boolean;
   statusLabel: string; // badge ka text
 }
+
+// Dashboard APIs ko ye platform / viewType chahiye
+const DASH_PLATFORM = 'US-DASHBOARD';
+const DASH_VIEW_TYPE = 'Local';
 
 @Component({
   selector: 'app-dashboard',
@@ -70,8 +70,11 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   readonly pageSize = 20;
   private readonly PREFETCH_PX = 600;
 
-  // TODO: baad me ye Auth cookie se lena (abhi static)
-  private memberId = 'q4kvSpcHhvH7Ldy5EfUsZA||';
+  // Login ke baad cookie se plain member id (jaise "36"). API ko string chahiye.
+  private get memberId(): string {
+    const id = this.auth.getMemberId();
+    return id ? String(id) : '';
+  }
 
   grants = signal<GrantsPagingItem[]>([]);
   total = signal(0);
@@ -138,6 +141,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
         } else {
           this.notify('success', 'Saved', `"${title}" added to your saved grants.`);
         }
+        this.loadCounts(); // Saved grants ka count refresh
       },
       error: () => {
         this.busyIds.delete(id);
@@ -257,37 +261,80 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /* =====================================================
-    MEMBERSHIP (API: GET ${environment.core}/Member/GetMemberByEmail?email=..)
-    - plan name  : seletectedPlan
-    - expiry     : expiryDate / extendedExpiryDate me se jo baad ki ho
-    - status     : memberStatus ("Active" ...)
-    - bar        : 1 saal ke plan me se kitna time bacha
+    MEMBERSHIP
+    1) POST ${web}/Member/GetMemberByEmailId  -> registeredMember
+       (seletectedPlan, expiryDate, extendedExpiryDate, memberStatus)
+    2) Fail ho ya email na ho to GET ${web}/Member/GetMemberById?memberId=..
+       -> memberSessionData (plan, expiry, memberStatus)
     ===================================================== */
   membership = signal<MembershipView | null>(null);
   membershipLoading = signal(true);
 
   private loadMembership(): void {
+    const id = this.auth.getMemberId();
     const email = this.auth.getMember()?.email || this.auth.getUser()?.email || '';
-    if (!email) {
+
+    if (!id && !email) {
       this.membershipLoading.set(false);
       return;
     }
 
     this.membershipLoading.set(true);
 
-    // Response: { status: 1, member: {...} }
-    this.api.getMemberProfileByEmail(email).subscribe({
-      next: (res) => {
-        const m = res?.member;
-        this.membership.set(res?.status === 1 && m ? this.buildMembership(m) : null);
-        this.membershipLoading.set(false);
+    // GetMemberById (fallback)
+    const byId = (): void => {
+      if (!id) {
+        this.setMembership(null);
+        return;
+      }
+      this.api.getMemberById(id).subscribe({
+        next: (res: any) => {
+          const s = res?.memberSessionData;
+          this.setMembership(
+            res?.successCode === 1 && s
+              ? this.buildMembership(s.name,s.plan, [s.expiry], s.memberStatus)
+              : null,
+          );
+        },
+        error: (err) => {
+          console.error('GetMemberById error:', err);
+          this.setMembership(null);
+        },
+      });
+    };
+
+    if (!email) {
+      byId();
+      return;
+    }
+
+    // GetMemberByEmailId (profile)
+    this.api.getMemberByEmail(email).subscribe({
+      next: (res: any) => {
+        const m = res?.registeredMember;
+        if (res?.successCode === 1 && m) {
+          this.setMembership(
+            this.buildMembership(
+              `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim(),
+              m.seletectedPlan,
+              [m.expiryDate, m.extendedExpiryDate],
+              m.memberStatus,
+            ),
+          );
+        } else {
+          byId();
+        }
       },
       error: (err) => {
-        console.error('GetMemberByEmail error:', err);
-        this.membership.set(null);
-        this.membershipLoading.set(false);
+        console.error('GetMemberByEmailId error:', err);
+        byId();
       },
     });
+  }
+
+  private setMembership(v: MembershipView | null): void {
+    this.membership.set(v);
+    this.membershipLoading.set(false);
   }
 
   // "2026-12-13T00:00:00" -> Date (aadhi raat, local time). Galat ho to null.
@@ -299,11 +346,15 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate());
   }
 
-  private buildMembership(m: RegisteredMember): MembershipView | null {
+  // plan: "GrantsforUS Member Plan - $9.99 auto-renewal", expiries: jo bhi dates mili, status: "ACTIVE"
+  private buildMembership(
+      nameText: unknown,
+    planText: unknown,
+    expiries: unknown[],
+    statusText: unknown,
+  ): MembershipView | null {
     // Extended expiry ho to wo (jo bhi baad ki date ho)
-    const dates = [this.parseDate(m.expiryDate), this.parseDate(m['extendedExpiryDate'])].filter(
-      (d): d is Date => !!d,
-    );
+    const dates = expiries.map((d) => this.parseDate(d)).filter((d): d is Date => !!d);
     if (!dates.length) return null;
     const expiry = new Date(Math.max(...dates.map((d) => d.getTime())));
 
@@ -317,18 +368,20 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     const daysLeft = Math.round((expiry.getTime() - today.getTime()) / DAY);
 
     // "GrantsforUS Member Plan - $9.99 auto-renewal" -> naam + note
-    const full = String(m.seletectedPlan ?? '').trim();
+    const full = String(planText ?? '').trim();
     const cut = full.indexOf(' - ');
     const plan = (cut > -1 ? full.slice(0, cut) : full) || 'Membership';
     const note = cut > -1 ? full.slice(cut + 3).trim() : '';
 
-    const status = String(m.memberStatus ?? '')
+    const status = String(statusText ?? '')
       .trim()
       .toLowerCase();
     const expired = daysLeft < 0;
     const active = status === 'active' && !expired;
 
     return {
+      name: String(nameText ?? '').trim() || 'Member',
+
       plan,
       note,
       expiry,
@@ -350,41 +403,69 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /* =====================================================
+    DASHBOARD COUNTS (API: GET ${web}/Member/MemberDashboardCount?memberId=..)
+    Response: { successCode: 1, dashboardCounts: { favoriteCount, stateCount, areaCount } }
+    ===================================================== */
+  dashCounts = signal({ favorite: 0, state: 0, area: 0 });
+
+  private loadCounts(): void {
+    const id = this.auth.getMemberId();
+    if (!id) return;
+
+    this.api.getMemberDashboardCount(id).subscribe({
+      next: (res: any) => {
+        const c = res?.dashboardCounts;
+        if (res?.successCode !== 1 || !c) return;
+        this.dashCounts.set({
+          favorite: Number(c.favoriteCount) || 0,
+          state: Number(c.stateCount) || 0,
+          area: Number(c.areaCount) || 0,
+        });
+      },
+      error: (err) => console.error('MemberDashboardCount error:', err),
+    });
+  }
+
+  /* =====================================================
     DUMMY DATA (jab API aaye tab replace karna)
     ===================================================== */
   today = new Date();
 
   // Today at a Glance: har tile click par apne page par jata hai (route = MENU_ROUTES se)
-  glance = [
-    {
-      label: 'New grants',
-      value: 207,
-      icon: 'bi-file-earmark-text',
-      tone: 'blue',
-      route: MENU_ROUTES['latest'], // /latest  (Latest Grants)
-    },
-    {
-      label: 'Closing soon',
-      value: 86,
-      icon: 'bi-clock',
-      tone: 'red',
-      route: MENU_ROUTES['upcoming'], // /grants/upcoming-deadline
-    },
-    {
-      label: 'Saved grants',
-      value: 4,
-      icon: 'bi-bookmark',
-      tone: 'green',
-      route: MENU_ROUTES['mg'], // /my-grants  (favorites chahiye to MENU_ROUTES['fav'])
-    },
-    {
-      label: 'New alerts',
-      value: 3,
-      icon: 'bi-bell',
-      tone: 'orange',
-      route: MENU_ROUTES['ag'], // /alert-grants
-    },
-  ];
+  // "New grants" aur "Closing soon" abhi dummy hain (inki API nahi mili).
+  glance = computed(() => {
+    const c = this.dashCounts();
+    return [
+      {
+        label: 'New grants',
+        value: 207,
+        icon: 'bi-file-earmark-text',
+        tone: 'blue',
+        route: MENU_ROUTES['latest'], // /latest  (Latest Grants)
+      },
+      {
+        label: 'Closing soon',
+        value: 86,
+        icon: 'bi-clock',
+        tone: 'red',
+        route: MENU_ROUTES['upcoming'], // /grants/upcoming-deadline
+      },
+      {
+        label: 'Saved grants',
+        value: c.favorite, // API: favoriteCount
+        icon: 'bi-bookmark',
+        tone: 'green',
+        route: MENU_ROUTES['mg'], // /my-grants
+      },
+      {
+        label: 'Alerts set',
+        value: c.state + c.area, // API: stateCount + areaCount
+        icon: 'bi-bell',
+        tone: 'orange',
+        route: MENU_ROUTES['ag'], // /alert-grants
+      },
+    ];
+  });
 
   alerts = [
     {
@@ -488,6 +569,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     if (!this.isBrowser) return;
     this.loadMore(); // page khulte hi sirf pehla page
     this.loadMembership();
+    this.loadCounts();
   }
 
   ngAfterViewInit(): void {
@@ -511,8 +593,34 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /* =====================================================
-    API
+    API: GRANTS LIST (POST ${web}/USGrants/GetUsGrantsPaging)
+    Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, searchText, recType, searchType }
+    Response: { successCode: 1, item1: [...grants], item2: total }
     ===================================================== */
+
+  // "May 30, 2027" -> "2027-05-30" (date pipe, calendar aur daysLeft isi format par chalte hain)
+  private toIso(v: unknown): string {
+    const d = new Date(String(v ?? '').trim());
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${this.p2(d.getMonth() + 1)}-${this.p2(d.getDate())}`;
+  }
+
+  // Naye API ka grant -> template jis shape ko padhta hai (recIndex, title, deadline, url ...)
+  private mapGrant(r: any): GrantsPagingItem {
+    return {
+      recIndex: r.grantIndex,
+      title: r.grantTitle ?? '',
+      deadline: this.toIso(r.deadLineDate),
+      url: r.friendlyUrltext ?? '',
+      description: r.shortIntro ?? '',
+      imageUrl: r.grantLogoImage ?? '',
+      category: r.grantType ?? '',
+      postedDate: r.postDate ?? '',
+      grantSize: r.grantSize ?? '',
+      donorAgency: r.donorAgency ?? '',
+    } as unknown as GrantsPagingItem;
+  }
+
   // Sentinel bottom se PREFETCH_PX ke andar aa gaya to agla page mangwao
   private checkPrefetch(): void {
     if (!this.isBrowser) return;
@@ -526,48 +634,62 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   loadMore(): void {
     if (this.loading() || !this.hasMore() || this.error()) return;
 
+    // Member id cookie se na mile to API bulane ka fayda nahi
+    if (!this.memberId) {
+      this.error.set(true);
+      return;
+    }
+
     this.loading.set(true);
     const id = this.reqSeq;
 
-    this.api
-      .getUsGrantsPaging({
-        pageIndex: this.pageIndex,
-        pageSize: this.pageSize,
-        userIp: '',
-        memberId: this.memberId,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        searchText: this.searchText,
-        recType: 'OP',
-      })
-      .subscribe({
-        next: (res) => {
-          if (id !== this.reqSeq) return; // naya search aa chuka hai, ye response ignore
+    const payload: any = {
+      pageIndex: this.pageIndex,
+      pageSize: this.pageSize,
+      memberId: this.memberId,
+      Platform: DASH_PLATFORM,
+      UserIP: '',
+      ViewType: DASH_VIEW_TYPE,
+      searchText: this.searchText,
+      recType: 'OP',
+      searchType: '-',
+    };
 
-          const list = res?.result ?? [];
-          const total = res?.recordCount ?? 0;
+    this.api.getUsGrantsPaging(payload).subscribe({
+      next: (res: any) => {
+        if (id !== this.reqSeq) return; // naya search aa chuka hai, ye response ignore
 
-          // duplicate na ho (recIndex se check)
-          const seen = new Set(this.grants().map((g) => g.recIndex));
-          const fresh = list.filter((g) => !seen.has(g.recIndex));
-
-          this.grants.update((a) => [...a, ...fresh]);
-          this.total.set(total);
-          this.pageIndex++;
-
-          // Kuch naya nahi aaya, ya page chhota aaya, ya total pura ho gaya = aage data nahi
-          this.hasMore.set(
-            fresh.length > 0 && list.length >= this.pageSize && this.grants().length < total,
-          );
-          this.loading.set(false);
-          // Yahan se agla page auto-call nahi hota. Sirf scroll / resize par hoga.
-        },
-        error: () => {
-          if (id !== this.reqSeq) return;
+        if (res?.successCode !== 1) {
           this.loading.set(false);
           this.error.set(true);
-        },
-      });
+          return;
+        }
+
+        const list: any[] = res?.item1 ?? [];
+        const total = Number(res?.item2) || 0;
+
+        // duplicate na ho (recIndex se check)
+        const seen = new Set(this.grants().map((g) => g.recIndex));
+        const fresh = list.map((r) => this.mapGrant(r)).filter((g) => !seen.has(g.recIndex));
+
+        this.grants.update((a) => [...a, ...fresh]);
+        this.total.set(total);
+        this.pageIndex++;
+
+        // Kuch naya nahi aaya, ya page chhota aaya, ya total pura ho gaya = aage data nahi
+        this.hasMore.set(
+          fresh.length > 0 && list.length >= this.pageSize && this.grants().length < total,
+        );
+        this.loading.set(false);
+        // Yahan se agla page auto-call nahi hota. Sirf scroll / resize par hoga.
+      },
+      error: (err) => {
+        if (id !== this.reqSeq) return;
+        console.error('GetUsGrantsPaging error:', err);
+        this.loading.set(false);
+        this.error.set(true);
+      },
+    });
   }
 
   retry(): void {
@@ -622,7 +744,6 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   }
 
   // ---- Card ke extra fields ----
-  // NOTE: GrantsPagingItem me field ke naam alag ho to sirf neeche ki keys list badal dena.
   private pick(g: any, keys: string[]): any {
     for (const k of keys) {
       const v = g?.[k];

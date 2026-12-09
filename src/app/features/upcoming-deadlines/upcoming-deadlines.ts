@@ -16,15 +16,7 @@ import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'r
 import { DropdownItem, GrantCardData, GrantDetailView, Urgency } from '../../../datatype';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import {
-  daysBetween,
-  fmt,
-  friendlyUrl,
-  mapDetail,
-  mapGrantToCard,
-  parse,
-  todayStr,
-} from '../../core/grant-utils';
+import { daysBetween, fmt, friendlyUrl, mapDetail, parse, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -42,6 +34,13 @@ interface UpcomingFilter {
 
 // Is page ke apne sort options
 type UpcomingSort = 'due' | 'late' | 'new';
+
+// Naye API ko ye platform / viewType chahiye
+const API_PLATFORM = 'US-DASHBOARD';
+const API_VIEW_TYPE = 'Local';
+
+// Post date ke itne din ke andar ho to "NEW" badge
+const NEW_DAYS = 7;
 
 @Component({
   selector: 'app-upcoming-deadlines',
@@ -66,8 +65,8 @@ export class UpcomingDeadline implements OnInit {
 
   // Cookie se (login ke time save hua). ngOnInit me ek baar field me rakhte hain,
   // taaki decrypt / cookie read har change detection me na ho.
-  private memberId = 0; // numeric id -> detail + bookmark API
-  private memberKey = ''; // encrypted key -> list API
+  private memberId = 0; // numeric id -> list + detail + bookmark API
+  private memberKey = ''; // encrypted key (sirf memberId resolve karne ke fallback me kaam aata hai)
 
   /* =====================================================
      STATIC DATA
@@ -157,7 +156,7 @@ export class UpcomingDeadline implements OnInit {
       this.memberKey = this.auth.getMemberKey();
 
       // memberId pehle resolve hoga, phir list load
-      // (taaki detail API ko sahi memberId jaye aur Saved status sahi aaye)
+      // (taaki list API ko plain memberId jaye aur Saved status sahi aaye)
       this.resolveMemberId()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.loadGrants());
@@ -189,7 +188,51 @@ export class UpcomingDeadline implements OnInit {
   }
 
   /* =====================================================
+     NAYE API KA RESPONSE -> CARD
+     Response item: grantIndex, grantTitle, postDate, deadLineDate, grantType,
+     grantSize, donorAgency, grantLogoImage, shortIntro, friendlyUrltext
+     ===================================================== */
+  private p2(n: number): string {
+    return n < 10 ? '0' + n : '' + n;
+  }
+
+  // "December 09, 2026" -> "2026-12-09". Galat ho to ''
+  private toIso(v: unknown): string {
+    const d = new Date(String(v ?? '').trim());
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${this.p2(d.getMonth() + 1)}-${this.p2(d.getDate())}`;
+  }
+
+  private isRecent(iso: string): boolean {
+    if (!iso) return false;
+    const ms = Date.now() - new Date(iso).getTime();
+    return !isNaN(ms) && ms >= 0 && ms <= NEW_DAYS * 86400000;
+  }
+
+  private mapCard(r: any): GrantCardData {
+    const posted = this.toIso(r.postDate);
+    return {
+      id: r.grantIndex,
+      title: String(r.grantTitle ?? '').trim(),
+      url: r.friendlyUrltext ?? '',
+      deadline: this.toIso(r.deadLineDate),
+      posted,
+      donor: r.donorAgency ?? '',
+      amount: r.grantSize ?? '',
+      type: r.grantType ?? 'Grant',
+      category: r.grantType ?? 'Grant',
+      state: 'United States', // naye list response me state nahi aati
+      description: String(r.shortIntro ?? '').trim(),
+      image: r.grantLogoImage ?? '',
+      isNew: this.isRecent(posted),
+      isFav: false,
+    } as unknown as GrantCardData;
+  }
+
+  /* =====================================================
      LIST API
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, states, issues, fromDate, toDate }
+     Response: { successCode: 1, item1: [...grants], item2: total }
      ===================================================== */
   loadGrants(): void {
     // Purani request cancel (page / filter jaldi badalne par purana response overwrite na kare)
@@ -203,41 +246,62 @@ export class UpcomingDeadline implements OnInit {
     this.error = '';
     this.cdr.markForCheck();
 
-    this.listSub = this.api
-      .getUpcomingGrants({
-        pageIndex: this.currentPage,
-        pageSize: this.pageSize,
-        userIp: this.userIp,
-        memberId: this.memberKey,
-        platform: 'NEW',
-        viewType: 'LOCAL',
-        // API ko poora { id, name } object chahiye
-        countries: f.state.map((s) => ({ id: s.id, name: s.name })),
-        issues: f.area.map((a) => ({ id: a.id, name: a.name })),
-        // Chip chuna hai to aaj (US date) se N din ke andar, nahi to Deadline From / To
-        fromDate: useWindow ? this.dateOffset(0) : f.from || null,
-        toDate: useWindow ? this.dateOffset(this.activeWindow) : f.to || null,
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.listSub = this.resolveMemberId()
+      .pipe(
+        switchMap((memberId) => {
+          const payload: any = {
+            pageIndex: this.currentPage,
+            pageSize: this.pageSize,
+            memberId: memberId ? String(memberId) : '',
+            Platform: API_PLATFORM,
+            UserIP: this.userIp,
+            ViewType: API_VIEW_TYPE,
+            // Poora { id, name } object. API sirf id maange to yahan id array kar dena.
+            states: f.state.map((s) => ({ id: s.id, name: s.name })),
+            issues: f.area.map((a) => ({ id: a.id, name: a.name })),
+            // Chip chuna hai to aaj (US date) se N din ke andar, nahi to Deadline From / To
+            fromDate: useWindow ? this.dateOffset(0) : f.from || null,
+            toDate: useWindow ? this.dateOffset(this.activeWindow) : f.to || null,
+          };
+          return this.api.getUpcomingGrants(payload);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
-        next: (res) => {
+        next: (res: any) => {
+          if (res?.successCode !== 1) {
+            this.cards = [];
+            this.pagedCards = [];
+            this.totalItems = 0;
+            this.selectedId = null;
+            this.detail = null;
+            this.focusAreas = [];
+            this.error = res?.message || 'Could not load grants. Please try again.';
+            this.loading = false;
+            this.cdr.markForCheck();
+            return;
+          }
+
+          const list: any[] = res?.item1 ?? [];
+
           // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
-          this.cards = (res.grants ?? []).map((g) => {
-            const card = mapGrantToCard(g);
+          this.cards = list.map((r) => {
+            const card = this.mapCard(r);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
 
-          // 1 page ho to asli count dikhao, warna "Showing 3 of 10" aata tha
-          const pages = res.pageCount ?? 0;
-          this.totalItems = pages <= 1 ? this.cards.length : pages * this.pageSize;
+          // item2 = total records
+          this.totalItems = Number(res?.item2) || 0;
           this.loading = false;
 
           // Naye page par pehli grant select
           this.selectedId = this.pagedCards[0]?.id ?? null;
           this.detail = null;
           this.focusAreas = [];
+          this.detailError = false;
+          this.detailErrMsg = '';
 
           // Mobile par detail panel dikhta hi nahi (tap par seedha details page khulta hai),
           // to extra API call mat karo.
@@ -614,7 +678,6 @@ export class UpcomingDeadline implements OnInit {
         case 'late':
           return (b.deadline ?? '').localeCompare(a.deadline ?? '');
         case 'new':
-          // string compare ki jagah date compare (format kuch bhi ho)
           return (Date.parse(b.posted ?? '') || 0) - (Date.parse(a.posted ?? '') || 0);
         default:
           return (a.deadline ?? '').localeCompare(b.deadline ?? ''); // soonest first
