@@ -36,7 +36,7 @@
             "server": "src/main.server.ts",
             "outputMode": "server",
             "security": {
-              "allowedHosts": []
+              "allowedHosts": ["newdesign.grantsforus.app"]
             },
             "ssr": {
               "entry": "src/server.ts"
@@ -58,6 +58,21 @@
               ],
               "outputHashing": "all"
             },
+            "iis": {
+              "outputMode": "static",
+              "server": false,
+              "ssr": false,
+              "outputPath": "dist/dashboard-iis",
+              "assets": [
+                { "glob": "**/*", "input": "public" },
+                {
+                  "glob": "pdf.worker.min.mjs",
+                  "input": "node_modules/pdfjs-dist/build",
+                  "output": "/pdfjs"
+                },
+                { "glob": "web.config", "input": "deployment/iis", "output": "/" }
+              ]
+            },
             "development": {
               "optimization": false,
               "extractLicenses": false,
@@ -78,7 +93,7 @@
           },
           "defaultConfiguration": "development",
           "options": {
-            "port":3000
+            "port": 3000
           }
         },
         "extract-i18n": {

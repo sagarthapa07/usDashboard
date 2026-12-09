@@ -8,8 +8,15 @@ import { Common } from './common';
 const TOKEN_KEY = 'gfu_token';
 const MEMBER_KEY = 'gfu_member'; // { memberId (encrypted), name, email, planId, platform }
 const USER_KEY = 'gfu_user';
+const LAST_LOGOUT_KEY = 'gfu_last_logout'; // DEBUG: logout ka reason yahan save hota hai
 
 const SESSION_DAYS = 7; // cookie stays this many days (even after JWT expires)
+
+// DEBUG: production me false rakho. Console logs sirf tab chalenge jab true ho.
+const DEBUG_AUTH = false;
+
+// DEBUG: true karoge to logout se pehle `debugger` se page ruk jayega (sirf DEBUG_AUTH true ho tab).
+const BREAK_ON_LOGOUT = false;
 
 // All user-facing messages (English only)
 export const NETWORK_ERROR =
@@ -19,6 +26,8 @@ const BAD_CREDENTIALS = 'Incorrect email or password. Please try again.';
 const TOO_MANY = 'Too many attempts. Please wait a moment and try again.';
 const SERVER_ERROR = 'Something went wrong on our side. Please try again later.';
 const LOGIN_FAILED = 'Unable to sign in. Please try again.';
+const COOKIE_BLOCKED =
+  'Unable to save your session. Please enable cookies in your browser and try again.';
 
 // User data shown in the topbar
 export interface AuthUser {
@@ -38,7 +47,7 @@ export class Auth {
   private refreshing: Promise<string> | null = null;
   private loggingOut = false;
 
-  // Login: core API. Refresh / revoke: accounts API
+  // Login / refresh / revoke: accounts API
   private readonly loginUrl = `${environment.accountsUrl}/authenticate`;
   private readonly refreshUrl = `${environment.accountsUrl}/refresh-token`;
   private readonly revokeUrl = `${environment.accountsUrl}/revoke-token`;
@@ -52,7 +61,72 @@ export class Auth {
     @Inject(PLATFORM_ID) platformId: object,
   ) {
     this.isBrowser = isPlatformBrowser(platformId);
+    this.showLastLogout(); // DEBUG: pichli baar kyun logout hua tha
     this.restore();
+  }
+
+  /* =====================================================
+     DEBUG HELPERS
+     ===================================================== */
+
+  private dbg(tag: string, data?: unknown): void {
+    if (!DEBUG_AUTH || !this.isBrowser) return;
+    console.log(`%c[AUTH] ${tag}`, 'color:#2563eb;font-weight:bold', data ?? '');
+  }
+
+  // JWT ke andar se expiry nikalo (kitne second bache the)
+  private jwtInfo(token: string | null): any {
+    if (!token) return 'no token';
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      const expMs = payload.exp * 1000;
+      return {
+        expiresAt: new Date(expMs).toLocaleString(),
+        secondsLeft: Math.round((expMs - Date.now()) / 1000),
+        expired: expMs < Date.now(),
+      };
+    } catch {
+      return 'JWT decode nahi hua';
+    }
+  }
+
+  // Logout se theek pehle: console me poori detail (+ optional debugger)
+  private breakOnLogout(reason: string, detail?: unknown): void {
+    if (!DEBUG_AUTH || !this.isBrowser) return;
+
+    const info = {
+      reason,
+      detail,
+      time: new Date().toLocaleString(),
+      online: navigator.onLine,
+      tokenCookiePresent: !!this.common.getCookie(TOKEN_KEY),
+      memberCookiePresent: !!this.common.getCookie(MEMBER_KEY),
+      jwt: this.jwtInfo(this.token ?? this.common.getCookie(TOKEN_KEY)),
+      page: location.href,
+    };
+
+    console.group(
+      `%c[AUTH] LOGOUT HONE WALA HAI: ${reason}`,
+      'color:#fff;background:#dc2626;padding:2px 6px',
+    );
+    console.log(info);
+    console.trace('Logout kisne bulaya (call stack)');
+    console.groupEnd();
+
+    if (BREAK_ON_LOGOUT) {
+      debugger; // <-- DevTools khula ho to yahin ruk jayega. Call Stack panel dekho.
+    }
+  }
+
+  // Login page par pichle logout ka reason dikhao (redirect ke baad console clear ho jata hai)
+  private showLastLogout(): void {
+    if (!DEBUG_AUTH || !this.isBrowser) return;
+    try {
+      const raw = localStorage.getItem(LAST_LOGOUT_KEY);
+      if (!raw) return;
+      console.warn('[AUTH] PICHLA LOGOUT REASON:', JSON.parse(raw));
+      localStorage.removeItem(LAST_LOGOUT_KEY);
+    } catch {}
   }
 
   /* ---------- Public ---------- */
@@ -63,6 +137,13 @@ export class Auth {
 
     const saved: string | null = this.common.getCookie(TOKEN_KEY);
     if (!saved) {
+      // DEBUG: memory me token tha par cookie gayab = cookie delete/expire ho gayi
+      if (this.token) {
+        this.dbg('COOKIE GAYAB hui (memory me token tha)', {
+          jwtInMemory: this.jwtInfo(this.token),
+          hint: 'Doosre tab ne logout kiya, ya cookie domain/expiry ka issue',
+        });
+      }
       this.token = null;
       this.user = null;
       return false;
@@ -150,6 +231,7 @@ export class Auth {
     }
 
     this.saveToken(res, BAD_CREDENTIALS);
+    this.dbg('LOGIN OK', { jwt: this.jwtInfo(this.token) });
   }
 
   // Naya token lo. Ek tab me kai calls aayein to sirf ek request, aur
@@ -165,12 +247,17 @@ export class Auth {
   async refreshSession(): Promise<string> {
     const startToken: string | null = this.common.getCookie(TOKEN_KEY);
 
+    this.dbg('REFRESH START (401 aaya)', { jwtBeforeRefresh: this.jwtInfo(startToken) });
+
     try {
-      return await this.refresh();
+      const jwt = await this.refresh();
+      this.dbg('REFRESH OK', { newJwt: this.jwtInfo(jwt) });
+      return jwt;
     } catch (e: any) {
       // Doosre tab ne pehle hi refresh kar diya? Cookie me naya token hai to wahi use karo
       const latest: string | null = this.common.getCookie(TOKEN_KEY);
       if (latest && latest !== startToken) {
+        this.dbg('REFRESH fail, par doosre tab ne naya token daal diya - wahi use kiya');
         this.token = latest;
         return latest;
       }
@@ -182,18 +269,49 @@ export class Auth {
       const sessionInvalid =
         status === 400 || status === 401 || status === 403 || e?.invalidSession === true;
 
-      if (sessionInvalid) await this.logout();
+      const detail = {
+        httpStatus: status,
+        message: e?.message,
+        invalidSession: e?.invalidSession === true,
+        serverResponse: e?.serverRes, // 200 + status!=1 case me server ka poora response
+        errorName: e?.name,
+      };
+
+      if (sessionInvalid) {
+        const why =
+          e?.invalidSession === true
+            ? 'REFRESH: server ne 200 diya par status!=1 ya jwtToken missing'
+            : `REFRESH: server ne HTTP ${status} diya`;
+        await this.logout(why, detail);
+      } else {
+        // Logout nahi hoga, par pata to chale kya hua
+        this.dbg('REFRESH FAIL par logout NAHI (network/timeout/5xx/429)', detail);
+      }
       throw e;
     }
   }
 
-  async logout(): Promise<void> {
+  // reason: kaun/kyun bula raha hai. Kahin se bina argument bulaoge to "manual" dikhega
+  async logout(reason = 'manual / unknown caller', detail?: unknown): Promise<void> {
     if (this.loggingOut) return;
     this.loggingOut = true;
 
     try {
+      // DEBUG: clear() se pehle, taaki cookies/token ki state dikhe
+      this.breakOnLogout(reason, detail);
+
       const jwt = this.token;
       this.clear();
+
+      // DEBUG: clear() ne localStorage saaf kar diya, isliye uske BAAD reason save karo
+      if (DEBUG_AUTH && this.isBrowser) {
+        try {
+          localStorage.setItem(
+            LAST_LOGOUT_KEY,
+            JSON.stringify({ reason, detail, at: new Date().toLocaleString() }),
+          );
+        } catch {}
+      }
 
       if (this.isBrowser && jwt) {
         try {
@@ -218,11 +336,18 @@ export class Auth {
     const run = async (): Promise<string> => {
       const latest: string | null = this.common.getCookie(TOKEN_KEY);
       if (latest && latest !== startToken) {
+        this.dbg('Lock ke andar: doosre tab ne already refresh kar diya, API nahi chali');
         this.token = latest;
         return latest;
       }
 
+      this.dbg('refresh-token API call ja rahi hai');
       const res = await this.post(this.refreshUrl);
+      this.dbg('refresh-token API response', {
+        status: res?.status,
+        message: res?.message,
+        hasJwt: !!res?.tokenResponse?.jwtToken,
+      });
       return this.saveToken(res);
     };
 
@@ -264,13 +389,16 @@ export class Auth {
       });
     } catch (e: any) {
       const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      this.dbg(`POST fail (${timedOut ? 'TIMEOUT' : 'NETWORK'})`, { url, error: e?.name });
       throw new Error(timedOut ? TIMEOUT_ERROR : NETWORK_ERROR);
     }
 
     const data = await res.json().catch(() => null);
     if (!res.ok) {
+      this.dbg(`POST HTTP ${res.status}`, { url, body: data });
       const err: any = new Error(data?.message || `HTTP ${res.status}`);
       err.status = res.status;
+      err.serverRes = data;
       throw err;
     }
     return data;
@@ -283,11 +411,24 @@ export class Auth {
       // Server ne 200 diya par token nahi diya = session invalid (refreshSession isse logout karega)
       const err: any = new Error(res?.message || failMessage);
       err.invalidSession = true;
+      err.serverRes = res; // DEBUG: server ne exactly kya bheja
       throw err;
     }
 
     this.token = jwt;
     this.common.setCookie(TOKEN_KEY, jwt, SESSION_DAYS);
+
+    // Cookie sach me save hui ya nahi (domain galat / cookies blocked / size zyada).
+    // Na hui to chupchap login-loop hota, isliye yahan saaf error do.
+    // invalidSession set nahi kiya, taaki refresh ke time is wajah se logout na ho.
+    if (this.isBrowser && !this.common.getCookie(TOKEN_KEY)) {
+      this.dbg('COOKIE SAVE NAHI HUI', {
+        hint: 'environment.domain check karo (sirf hostname), ya browser me cookies blocked hain',
+        host: location.hostname,
+        domain: (environment as any).domain,
+      });
+      throw new Error(COOKIE_BLOCKED);
+    }
 
     // sessionVariable na ho to purana member/user overwrite mat karo
     const session = res.sessionVariable;
@@ -378,6 +519,7 @@ export class Auth {
     if (!saved) return;
 
     this.token = saved;
+    this.dbg('PAGE LOAD: session restore hua', { jwt: this.jwtInfo(saved) });
 
     try {
       const u = localStorage.getItem(USER_KEY);

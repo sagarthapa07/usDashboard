@@ -16,7 +16,29 @@ export class Common {
   /* =====================================================
      COOKIES
      ===================================================== */
-  // expires: days (number) ya Date
+  private cookieDomain(): string {
+    if (!this.isBrowser) return '';
+
+    const raw = String((environment as any).domain ?? '').trim();
+    if (!raw) return '';
+
+    const domain = raw
+      .replace(/^[a-z]+:\/\//i, '')
+      .replace(/[/?#].*$/, '')
+      .replace(/:\d+$/, '')
+      .replace(/^\./, '')
+      .toLowerCase();
+
+    if (!domain) return '';
+
+    const host = location.hostname.toLowerCase();
+    const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+    if (host === 'localhost' || isIp) return '';
+    if (host !== domain && !host.endsWith('.' + domain)) return '';
+
+    return domain;
+  }
+
   setCookie(key: string, value: unknown, expires: number | Date): boolean {
     if (!this.isBrowser) return false;
 
@@ -25,8 +47,9 @@ export class Common {
     let cookie =
       `${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}` +
       `; expires=${date.toUTCString()}; path=/; SameSite=Lax`;
-    if (environment.domain) cookie += `; domain=${environment.domain}`;
-    // https par Secure lagao (localhost http par cookie set hoti rahe)
+
+    const domain = this.cookieDomain();
+    if (domain) cookie += `; domain=${domain}`;
     if (location.protocol === 'https:') cookie += '; Secure';
 
     document.cookie = cookie;
@@ -51,9 +74,11 @@ export class Common {
     if (!this.isBrowser) return;
 
     const base = `${encodeURIComponent(key)}=; expires=Thu, 01 Jan 1970 00:00:01 GMT; path=/`;
-    document.cookie = base; // bina domain wali
-    if (environment.domain) {
-      document.cookie = `${base}; domain=${environment.domain}`; // domain wali
+    document.cookie = base;
+
+    const domain = this.cookieDomain();
+    if (domain) {
+      document.cookie = `${base}; domain=${domain}`;
     }
   }
 
@@ -74,8 +99,6 @@ export class Common {
   encrypt(key: string, value: unknown): string {
     return CryptoJS.AES.encrypt(JSON.stringify(value), key).toString();
   }
-
-  // Galat key / corrupt data par crash nahi, empty string milegi
   decrypt(key: string, value: string): string {
     try {
       const bytes = CryptoJS.AES.decrypt(value, key);
@@ -85,7 +108,6 @@ export class Common {
     }
   }
 
-  // Backend wala AES-CBC (environment.cookieKey, empty IV). Purane code jaisa hi.
   private aesEncrypt(data: string): string {
     const key = CryptoJS.enc.Utf8.parse(environment.cookieKey);
     const iv = CryptoJS.enc.Utf8.parse('');

@@ -36,6 +36,20 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
+## Deploying to IIS
+
+For an IIS website hosted at the domain root, run:
+
+```bash
+npm run build:iis
+```
+
+Copy the contents of `dist/dashboard-iis/browser/` into the IIS site physical
+path so that `index.html` and `web.config` are directly in that directory.
+The IIS site needs Static Content, Default Document, and the IIS URL Rewrite
+module. The supplied configuration serves `index.html` for direct navigation
+to Angular routes and maps the PDF worker to a JavaScript MIME type.
+
 ## Running unit tests
 
 To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
