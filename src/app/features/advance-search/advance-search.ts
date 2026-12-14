@@ -56,6 +56,7 @@ interface SavedSearch {
   label: string;
   search: SearchBarValue;
   filters: AdvancedFilterValue;
+  postedRecent?: boolean; // "Posted in last N days" option lagi thi
 }
 
 const SAVED_KEY = 'advSavedSearches';
@@ -63,6 +64,9 @@ const SAVED_KEY = 'advSavedSearches';
 const USER_IP = '115.247.76.82'; // TODO: real IP
 
 const FALLBACK_IMG = '/png/grant-default.png';
+
+// "Posted in last N days" button ke din
+const POSTED_RECENT_DAYS = 30;
 
 // AdvanceGrantsSearch response (item1/item2 top level par aate hain)
 interface AdvanceApiItem {
@@ -106,6 +110,7 @@ export class AdvanceSearch {
   heading = ADV_PAGE;
   sortOptions = ADV_SORT_OPTIONS;
   closingDays = ADV_CLOSING_SOON_DAYS;
+  postedDays = POSTED_RECENT_DAYS;
 
   // Dropdown data: API se aayega
   states: DropdownItem[] = [];
@@ -132,6 +137,9 @@ export class AdvanceSearch {
     donors: [],
   };
 
+  // "Posted in last N days" option on hai ya nahi (closing option ke saath ek hi time par ek chalta hai)
+  postedRecent = false;
+
   // Grant type ka draft selection: upar ke chips aur filter dono isi se sync hain.
   // Khaali [] = "All Types" (koi type filter nahi)
   draftTypes: string[] = [];
@@ -142,7 +150,6 @@ export class AdvanceSearch {
   results: GrantCardData[] = []; // sirf current page ka data (server se)
   total = 0; // server ka total count (item2)
   loading = false;
-  error = '';
   saved = new Set<string>(); // bookmarked grants (template isi se heart/bookmark dikhata hai)
   filtersOpenMobile = false;
   savedMsg = '';
@@ -226,6 +233,11 @@ export class AdvanceSearch {
     const d = new Date();
     d.setDate(d.getDate() + n);
     return this.fmt(d);
+  }
+
+  // aaj se N din pehle ki date
+  private minusDays(n: number): string {
+    return this.plusDays(-n);
   }
 
   // "February 26, 2027" -> "2027-02-26" ("Ongoing" / khaali -> "")
@@ -317,10 +329,26 @@ export class AdvanceSearch {
 
     if (this.search.closingSoon) {
       this.search.ongoingGrants = false;
+      this.postedRecent = false; // dono date options ek saath nahi chalte
       this.filterCmp?.setDateRange('deadline', this.today(), this.plusDays(this.closingDays));
     } else {
       this.filterCmp?.clearDates();
     }
+  }
+
+  // Posted in last N days: Post Date select + From = aaj - N din, To = aaj
+  togglePosted(): void {
+    const on = !this.postedRecent;
+
+    if (on) {
+      this.search.closingSoon = false; // dono date options ek saath nahi chalte
+      this.filterCmp?.setDateRange('post', this.minusDays(this.postedDays), this.today());
+    } else {
+      this.filterCmp?.clearDates();
+    }
+
+    // Flag baad me set hota hai, taaki filter ka dateChange event isse na gira de
+    this.postedRecent = on;
   }
 
   toggleOngoing(): void {
@@ -336,9 +364,10 @@ export class AdvanceSearch {
     this.search.includeExpired = !this.search.includeExpired;
   }
 
-  // User ne filter me date khud badli / clear all kiya => Closing option band
+  // User ne filter me date khud badli / clear all kiya => Closing / Posted option band
   onDateChange(): void {
     this.search.closingSoon = false;
+    this.postedRecent = false;
   }
 
   // Draft ko applied bana do (API call yahan nahi hoti)
@@ -368,6 +397,7 @@ export class AdvanceSearch {
       includeExpired: false,
       ongoingGrants: false,
     };
+    this.postedRecent = false;
     this.sortKey = 'newest';
     this.filterCmp?.clearAll();
     this.draftTypes = [];
@@ -423,7 +453,6 @@ export class AdvanceSearch {
   private fetch(): void {
     this.searchSub?.unsubscribe(); // purani request ka response naye ko overwrite na kare
     this.loading = true;
-    this.error = '';
 
     // Pehle numeric memberId resolve, phir search
     this.searchSub = this.resolveMemberId()
@@ -436,17 +465,18 @@ export class AdvanceSearch {
             this.results = this.sorted((res.item1 ?? []).map((x) => this.toCard(x)));
             this.total = res.item2 ?? 0;
           } else {
+            // Backend ka error message user ko nahi dikhate, sirf console me
+            console.error('Advance search failed:', res?.message);
             this.results = [];
             this.total = 0;
-            this.error = res?.message || 'Something went wrong, please try again';
           }
           this.loading = false;
           this.cdr.markForCheck();
         },
-        error: () => {
+        error: (err) => {
+          console.error('Advance search API error:', err);
           this.results = [];
           this.total = 0;
-          this.error = 'Could not load data from server, please try again';
           this.loading = false;
           this.cdr.markForCheck();
         },
@@ -782,6 +812,7 @@ export class AdvanceSearch {
     if (s.ongoingGrants) parts.push('Ongoing grants');
     if (s.keyword.trim()) parts.push(`"${s.keyword.trim()}"`);
     if (s.closingSoon) parts.push(`Closing in ${this.closingDays} days`);
+    if (this.postedRecent) parts.push(`Posted in last ${this.postedDays} days`);
     if (s.includeExpired) parts.push('Incl. expired');
     if (f.states.length)
       parts.push(f.states.length === 1 ? String(f.states[0]) : `${f.states.length} states`);
@@ -794,8 +825,8 @@ export class AdvanceSearch {
       parts.push(
         f.grantTypes.length === 1 ? String(f.grantTypes[0]) : `${f.grantTypes.length} types`,
       );
-    // Closing in N days ki dates label me dobara na aayein
-    if ((f.from || f.to) && !s.closingSoon)
+    // Closing / Posted option ki dates label me dobara na aayein
+    if ((f.from || f.to) && !s.closingSoon && !this.postedRecent)
       parts.push(
         `${f.dateBy === 'deadline' ? 'Deadline' : 'Posted'} ${f.from || '…'} – ${f.to || '…'}`,
       );
@@ -823,7 +854,7 @@ export class AdvanceSearch {
     }
 
     this.savedSearches = [
-      { id: String(Date.now()), label, search, filters },
+      { id: String(Date.now()), label, search, filters, postedRecent: this.postedRecent },
       ...this.savedSearches,
     ];
     this.persist();
@@ -847,8 +878,16 @@ export class AdvanceSearch {
       f.to = this.plusDays(this.closingDays);
     }
 
+    // Posted in last N days wali saved search: dates aaj ke hisaab se nayi lagao
+    if (s.postedRecent) {
+      f.dateBy = 'post';
+      f.from = this.minusDays(this.postedDays);
+      f.to = this.today();
+    }
+
     this.search = { ...s.search, type: 'all' };
     this.filterCmp?.setFilter(f);
+    this.postedRecent = !!s.postedRecent;
     this.draftTypes = [...f.grantTypes];
     this.commit();
     this.fetch();

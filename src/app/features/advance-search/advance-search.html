@@ -35,6 +35,13 @@
         <i class="bi" [ngClass]="search.closingSoon ? 'bi-check-circle-fill' : 'bi-circle'"></i>
         Closing in {{ closingDays }} days
       </button>
+
+      <!-- NAYA: last N din me post hui grants (Post Date filter) -->
+      <button type="button" class="opt" [class.on]="postedRecent" (click)="togglePosted()">
+        <i class="bi" [ngClass]="postedRecent ? 'bi-check-circle-fill' : 'bi-circle'"></i>
+        Posted in last {{ postedDays }} days
+      </button>
+
       <button
         type="button"
         class="opt"
@@ -98,10 +105,6 @@
 
       @if (savedMsg) {
         <div class="saved-msg"><i class="bi bi-check-circle"></i> {{ savedMsg }}</div>
-      }
-
-      @if (error) {
-        <div class="saved-msg err"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>
       }
 
       @if (savedSearches.length) {

@@ -11,10 +11,15 @@ export class Common {
 
   constructor(@Inject(PLATFORM_ID) platformId: object) {
     this.isBrowser = isPlatformBrowser(platformId);
+
+    // NAYA: purani cookies hatao, taaki server par na jayein
+    ['gfu_token', 'gfu_member'].forEach((k) => this.removeBrowserCookie(k));
   }
 
   /* =====================================================
-     COOKIES
+     SESSION STORAGE
+     Method ke naam purane hain (auth.ts na badalna pade),
+     par data ab cookie ki jagah localStorage me rehta hai.
      ===================================================== */
   private cookieDomain(): string {
     if (!this.isBrowser) return '';
@@ -42,29 +47,29 @@ export class Common {
   setCookie(key: string, value: unknown, expires: number | Date): boolean {
     if (!this.isBrowser) return false;
 
-    const date = typeof expires === 'number' ? new Date(Date.now() + expires * 86400000) : expires;
+    const exp = typeof expires === 'number' ? Date.now() + expires * 86400000 : expires.getTime();
 
-    let cookie =
-      `${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}` +
-      `; expires=${date.toUTCString()}; path=/; SameSite=Lax`;
-
-    const domain = this.cookieDomain();
-    if (domain) cookie += `; domain=${domain}`;
-    if (location.protocol === 'https:') cookie += '; Secure';
-
-    document.cookie = cookie;
-    return true;
+    try {
+      localStorage.setItem(key, JSON.stringify({ value, exp }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   getCookie(key: string): any {
     if (!this.isBrowser) return null;
 
-    const name = encodeURIComponent(key) + '=';
-    const found = document.cookie.split('; ').find((c) => c.startsWith(name));
-    if (!found) return null;
-
     try {
-      return JSON.parse(decodeURIComponent(found.substring(name.length)));
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+
+      const item = JSON.parse(raw);
+      if (!item?.exp || item.exp < Date.now()) {
+        localStorage.removeItem(key);
+        return null;
+      }
+      return item.value;
     } catch {
       return null;
     }
@@ -73,24 +78,91 @@ export class Common {
   deleteCookie(key: string): void {
     if (!this.isBrowser) return;
 
-    const base = `${encodeURIComponent(key)}=; expires=Thu, 01 Jan 1970 00:00:01 GMT; path=/`;
-    document.cookie = base;
-
-    const domain = this.cookieDomain();
-    if (domain) {
-      document.cookie = `${base}; domain=${domain}`;
-    }
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+    this.removeBrowserCookie(key);
   }
 
   deleteAllCookie(): void {
     if (!this.isBrowser) return;
 
+    ['gfu_token', 'gfu_member', 'gfu_user'].forEach((k) => this.deleteCookie(k));
+
     document.cookie
       .split('; ')
-      .map((c) => decodeURIComponent(c.split('=')[0]))
+      .map((c) => c.split('=')[0])
       .filter(Boolean)
-      .forEach((name) => this.deleteCookie(name));
+      .forEach((name) => this.removeBrowserCookie(name));
   }
+
+  // Browser ki asli cookie hatata hai (har domain variant se)
+  private removeBrowserCookie(name: string): void {
+    if (!this.isBrowser) return;
+
+    const base = `${name}=; expires=Thu, 01 Jan 1970 00:00:01 GMT; path=/`;
+    const host = location.hostname;
+    const root = host.split('.').slice(-2).join('.');
+
+    document.cookie = base;
+    [host, root, this.cookieDomain()]
+      .filter(Boolean)
+      .forEach((d) => (document.cookie = `${base}; domain=${d}`));
+  }
+
+  /* ---------- PURANA COOKIE CODE (comment kiya hai) ---------- */
+  // setCookie(key: string, value: unknown, expires: number | Date): boolean {
+  //   if (!this.isBrowser) return false;
+  //
+  //   const date = typeof expires === 'number' ? new Date(Date.now() + expires * 86400000) : expires;
+  //
+  //   let cookie =
+  //     `${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}` +
+  //     `; expires=${date.toUTCString()}; path=/; SameSite=Lax`;
+  //
+  //   const domain = this.cookieDomain();
+  //   if (domain) cookie += `; domain=${domain}`;
+  //   if (location.protocol === 'https:') cookie += '; Secure';
+  //
+  //   document.cookie = cookie;
+  //   return true;
+  // }
+  //
+  // getCookie(key: string): any {
+  //   if (!this.isBrowser) return null;
+  //
+  //   const name = encodeURIComponent(key) + '=';
+  //   const found = document.cookie.split('; ').find((c) => c.startsWith(name));
+  //   if (!found) return null;
+  //
+  //   try {
+  //     return JSON.parse(decodeURIComponent(found.substring(name.length)));
+  //   } catch {
+  //     return null;
+  //   }
+  // }
+  //
+  // deleteCookie(key: string): void {
+  //   if (!this.isBrowser) return;
+  //
+  //   const base = `${encodeURIComponent(key)}=; expires=Thu, 01 Jan 1970 00:00:01 GMT; path=/`;
+  //   document.cookie = base;
+  //
+  //   const domain = this.cookieDomain();
+  //   if (domain) {
+  //     document.cookie = `${base}; domain=${domain}`;
+  //   }
+  // }
+  //
+  // deleteAllCookie(): void {
+  //   if (!this.isBrowser) return;
+  //
+  //   document.cookie
+  //     .split('; ')
+  //     .map((c) => decodeURIComponent(c.split('=')[0]))
+  //     .filter(Boolean)
+  //     .forEach((name) => this.deleteCookie(name));
+  // }
 
   /* =====================================================
      ENCRYPT / DECRYPT

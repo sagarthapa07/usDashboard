@@ -14,11 +14,12 @@ const SESSION_DAYS = 7; // cookie stays this many days (even after JWT expires)
 const REFRESH_SKEW_SEC = 30; // JWT expire hone se itne second pehle refresh
 
 // DEBUG: production me false rakho. Console logs sirf tab chalenge jab true ho.
-const DEBUG_AUTH = true;
+// const DEBUG_AUTH = true;
+const DEBUG_AUTH = false;
 
 // DEBUG: true hai to logout se pehle `debugger` se page ruk jayega (DevTools khula hona chahiye).
-const BREAK_ON_LOGOUT = true;
-
+// const BREAK_ON_LOGOUT = true;
+const BREAK_ON_LOGOUT = false;
 const CLIENT_IP = ''; // API ko clientIP chahiye, abhi khali bhej rahe hain
 
 // All user-facing messages (English only)

@@ -231,7 +231,8 @@ export class UpcomingDeadline implements OnInit {
 
   /* =====================================================
      LIST API
-     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, states, issues, fromDate, toDate }
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType,
+                 states:["Alabama",..], issues:["Arts & Culture",..], fromDate, toDate }
      Response: { successCode: 1, item1: [...grants], item2: total }
      ===================================================== */
   loadGrants(): void {
@@ -256,9 +257,9 @@ export class UpcomingDeadline implements OnInit {
             Platform: API_PLATFORM,
             UserIP: this.userIp,
             ViewType: API_VIEW_TYPE,
-            // Poora { id, name } object. API sirf id maange to yahan id array kar dena.
-            states: f.state.map((s) => ({ id: s.id, name: s.name })),
-            issues: f.area.map((a) => ({ id: a.id, name: a.name })),
+            // Sirf names ka array (id nahi jati)
+            states: f.state.map((s) => s.name),
+            issues: f.area.map((a) => a.name),
             // Chip chuna hai to aaj (US date) se N din ke andar, nahi to Deadline From / To
             fromDate: useWindow ? this.dateOffset(0) : f.from || null,
             toDate: useWindow ? this.dateOffset(this.activeWindow) : f.to || null,
@@ -693,7 +694,9 @@ export class UpcomingDeadline implements OnInit {
 
   get activeFilterCount(): number {
     const f = this.applied;
-    return [f.state.length, f.area.length, f.from, f.to].filter(Boolean).length;
+    // Chip ki auto-filled dates ko filter count me nahi ginte
+    const dates = this.activeWindow ? [] : [f.from, f.to];
+    return [f.state.length, f.area.length, ...dates].filter(Boolean).length;
   }
 
   /* =====================================================
@@ -770,8 +773,13 @@ export class UpcomingDeadline implements OnInit {
      ===================================================== */
   onSearch(): void {
     this.applied = { ...this.draft };
-    // Deadline From/To dali hai to chip ki jagah wahi chalega
-    if (this.applied.from || this.applied.to) this.activeWindow = 0;
+    // Dates chip wali hi hain to chip on rehne do, user ne alag dates dali to chip hata do
+    if (this.activeWindow) {
+      const sameAsChip =
+        this.applied.from === this.dateOffset(0) &&
+        this.applied.to === this.dateOffset(this.activeWindow);
+      if (!sameAsChip) this.activeWindow = 0;
+    }
     this.currentPage = 1;
     this.filtersOpen = false;
     this.loadGrants();
@@ -792,12 +800,14 @@ export class UpcomingDeadline implements OnInit {
   // "Closing within" chip
   setWindow(days: number): void {
     this.activeWindow = days;
+    this.today = todayStr();
 
-    // Chip chuna to manual Deadline From/To hata do (dono saath nahi chalte)
-    if (days) {
-      this.draft = { ...this.draft, from: '', to: '' };
-      this.applied = { ...this.applied, from: '', to: '' };
-    }
+    // Chip chuna to Deadline From = aaj, To = aaj + N din (pickers me dikhega).
+    // "All upcoming" (0) par dono khali.
+    const from = days ? this.dateOffset(0) : '';
+    const to = days ? this.dateOffset(days) : '';
+    this.draft = { ...this.draft, from, to };
+    this.applied = { ...this.applied, from, to };
 
     this.currentPage = 1;
     this.loadGrants();

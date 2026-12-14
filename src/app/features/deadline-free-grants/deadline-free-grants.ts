@@ -187,7 +187,8 @@ export class DeadlineFreeGrant implements OnInit {
 
   /* =====================================================
      LIST API
-     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType, states, issues }
+     Request : { pageIndex, pageSize, memberId:"36", Platform, UserIP, ViewType,
+                 states:["Alabama",..], issues:["Arts & Culture",..] }
      Response: { successCode: 1, result: { item1: [...grants], item2: total } }
      ===================================================== */
   loadGrants(): void {
@@ -210,9 +211,9 @@ export class DeadlineFreeGrant implements OnInit {
             Platform: API_PLATFORM,
             UserIP: this.userIp,
             ViewType: API_VIEW_TYPE,
-            // Poora { id, name } object. API sirf id maange to yahan id array kar dena.
-            states: f.state.map((s) => ({ id: s.id, name: s.name })),
-            issues: f.area.map((a) => ({ id: a.id, name: a.name })),
+            // Sirf names ka array (id nahi jati)
+            states: f.state.map((s) => s.name),
+            issues: f.area.map((a) => a.name),
           };
           return this.api.getDeadlineFreeGrants(payload);
         }),

@@ -807,12 +807,13 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
     return raw || this.fallbackFor(g);
   }
-
-  // Image load na ho (403 / 404) to placeholder lagao. Placeholder bhi fail ho to loop nahi banta.
   onImgError(ev: Event, g: GrantsPagingItem): void {
     const el = ev.target as HTMLImageElement;
-    if (el.dataset['fallback'] === '1') return;
-    el.dataset['fallback'] = '1';
+    console.warn('[IMG FAIL]', { grant: g.recIndex, failedSrc: el.src });
+    if (el.src.endsWith(FALLBACK_IMG)) {
+      console.error('[IMG FAIL] Default image bhi load nahi hui:', el.src);
+      return;
+    }
     el.src = this.fallbackFor(g);
   }
 
