@@ -62,9 +62,7 @@
     <section class="row-feature">
       @if (featured(); as f) {
         <article class="featured">
-          @if (img(f)) {
-            <img class="featured-bg" [src]="img(f)" alt="" (error)="onImgError($event)" />
-          }
+          <img class="featured-bg" [src]="img(f)" alt="" (error)="onImgError($event, f)" />
           <div class="featured-shade"></div>
 
           <div class="featured-top">
@@ -117,11 +115,7 @@
         @for (g of sideGrants(); track g.recIndex) {
           <article class="mini-card">
             <div class="thumb">
-              @if (img(g)) {
-                <img [src]="img(g)" alt="" (error)="onImgError($event)" />
-              } @else {
-                <span class="ph"><i class="bi bi-file-earmark-text"></i></span>
-              }
+              <img [src]="img(g)" alt="" (error)="onImgError($event, g)" />
               @if (isNew(g)) {
                 <span class="new">New</span>
               }
@@ -236,11 +230,7 @@
           @for (g of listGrants(); track g.recIndex) {
             <article class="grant-row">
               <div class="row-thumb">
-                @if (img(g)) {
-                  <img [src]="img(g)" alt="" (error)="onImgError($event)" />
-                } @else {
-                  <span class="ph"><i class="bi bi-file-earmark-text"></i></span>
-                }
+                <img [src]="img(g)" alt="" (error)="onImgError($event, g)" />
               </div>
 
               <div class="grant-info">
@@ -336,7 +326,7 @@
           <div>
             <b class="mem-name">{{ m.name }}</b>
             @if (m.note) {
-               <small class="mem-note">{{ m.plan }} <br>{{ m.note }}</small>
+              <small class="mem-note">{{ m.plan }} <br />{{ m.note }}</small>
             }
             <small class="mem-exp">
               {{ m.expired ? 'Expired' : 'Expires' }} {{ m.expiry | date: 'MMM d, y' }}
@@ -437,6 +427,65 @@
     </section>
   </aside>
 </div>
+
+<!-- ================= MEMBERSHIP POPUP ================= -->
+@if (showMemPopup()) {
+  @if (membership(); as m) {
+    <div class="modal-backdrop" (click)="closeMemPopup()">
+      <div
+        class="modal-card"
+        [class.expired]="m.expired"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mem-pop-title"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="modal-body">
+          <h2 id="mem-pop-title" class="modal-title">
+            {{ m.expired ? 'Account Expired!' : 'Renewal Due Soon' }}
+          </h2>
+
+          <span class="modal-ic">
+            <i
+              class="bi"
+              [class.bi-calendar-x]="m.expired"
+              [class.bi-hourglass-split]="!m.expired"
+              aria-hidden="true"
+            ></i>
+          </span>
+
+          <p class="modal-msg">
+            {{
+              m.expired
+                ? 'Your Premium Membership is Expired!'
+                : 'Your membership expires in ' +
+                  m.daysLeft +
+                  (m.daysLeft === 1 ? ' day.' : ' days.')
+            }}
+          </p>
+
+          <div class="modal-info">
+            <b>{{ m.name }}</b>
+            <span>{{ m.plan }}</span>
+            @if (m.note) {
+              <span>{{ m.note }}</span>
+            }
+            <span class="modal-exp">
+              {{ m.expired ? 'Expired' : 'Expires' }} {{ m.expiry | date: 'MMM d, y' }}
+            </span>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-outline" (click)="closeMemPopup()">Close</button>
+          <button type="button" class="btn-primary" (click)="payNow()">
+            {{ m.expired ? 'Make Payment' : 'Renew Now' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+}
 
 <!-- ================= BACK TO TOP ================= -->
 @if (showTop()) {

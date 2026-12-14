@@ -2,6 +2,7 @@ import {
   AfterViewInit,
   Component,
   ElementRef,
+  HostListener,
   OnDestroy,
   OnInit,
   PLATFORM_ID,
@@ -46,6 +47,8 @@ interface MembershipView {
 // Dashboard APIs ko ye platform / viewType chahiye
 const DASH_PLATFORM = 'US-DASHBOARD';
 const DASH_VIEW_TYPE = 'Local';
+
+const FALLBACK_IMG = 'png/grant-default.png';
 
 @Component({
   selector: 'app-dashboard',
@@ -292,7 +295,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
           const s = res?.memberSessionData;
           this.setMembership(
             res?.successCode === 1 && s
-              ? this.buildMembership(s.name,s.plan, [s.expiry], s.memberStatus)
+              ? this.buildMembership(s.name, s.plan, [s.expiry], s.memberStatus)
               : null,
           );
         },
@@ -335,8 +338,41 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   private setMembership(v: MembershipView | null): void {
     this.membership.set(v);
     this.membershipLoading.set(false);
+    this.maybeShowMemPopup(v);
+  }
+  showMemPopup = signal(false);
+  private readonly POPUP_KEY = 'memPopupSeen';
+
+  private maybeShowMemPopup(v: MembershipView | null): void {
+    if (!this.isBrowser || !v) return;
+    if (!v.expired && !v.renewSoon) return;
+
+    try {
+      if (sessionStorage.getItem(this.POPUP_KEY)) return;
+    } catch {
+      /* storage block ho to bhi popup dikha do */
+    }
+    this.showMemPopup.set(true);
   }
 
+  closeMemPopup(): void {
+    this.showMemPopup.set(false);
+    try {
+      sessionStorage.setItem(this.POPUP_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  payNow(): void {
+    this.closeMemPopup();
+    this.go(this.routes.managePlan);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEsc(): void {
+    if (this.showMemPopup()) this.closeMemPopup();
+  }
   // "2026-12-13T00:00:00" -> Date (aadhi raat, local time). Galat ho to null.
   private parseDate(v: unknown): Date | null {
     const s = String(v ?? '').trim();
@@ -348,7 +384,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
   // plan: "GrantsforUS Member Plan - $9.99 auto-renewal", expiries: jo bhi dates mili, status: "ACTIVE"
   private buildMembership(
-      nameText: unknown,
+    nameText: unknown,
     planText: unknown,
     expiries: unknown[],
     statusText: unknown,
@@ -381,7 +417,6 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
     return {
       name: String(nameText ?? '').trim() || 'Member',
-
       plan,
       note,
       expiry,
@@ -752,8 +787,12 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     return '';
   }
 
+  private fallbackFor(_g: GrantsPagingItem): string {
+    return FALLBACK_IMG;
+  }
+
   img(g: GrantsPagingItem): string {
-    return String(
+    const raw = String(
       this.pick(g, [
         'imageUrl',
         'image',
@@ -764,7 +803,17 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
         'logoUrl',
         'photo',
       ]),
-    );
+    ).trim();
+
+    return raw || this.fallbackFor(g);
+  }
+
+  // Image load na ho (403 / 404) to placeholder lagao. Placeholder bhi fail ho to loop nahi banta.
+  onImgError(ev: Event, g: GrantsPagingItem): void {
+    const el = ev.target as HTMLImageElement;
+    if (el.dataset['fallback'] === '1') return;
+    el.dataset['fallback'] = '1';
+    el.src = this.fallbackFor(g);
   }
 
   // HTML tags hata ke 2-line description
@@ -804,10 +853,6 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
   clean(t: string): string {
     return (t || '').trim();
-  }
-
-  onImgError(ev: Event): void {
-    (ev.target as HTMLImageElement).style.display = 'none';
   }
 
   view(g: GrantsPagingItem): void {

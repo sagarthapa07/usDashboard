@@ -62,6 +62,8 @@ const SAVED_KEY = 'advSavedSearches';
 
 const USER_IP = '115.247.76.82'; // TODO: real IP
 
+const FALLBACK_IMG = '/png/grant-default.png';
+
 // AdvanceGrantsSearch response (item1/item2 top level par aate hain)
 interface AdvanceApiItem {
   grantIndex: number;
@@ -257,6 +259,21 @@ export class AdvanceSearch {
 
   visual(g: GrantCardData) {
     return TYPE_VISUAL[g.type ?? 'Grant'] ?? TYPE_VISUAL['Grant'];
+  }
+
+  // Image khali / "null" / "undefined" ho to default image
+  imageSrc(g: GrantCardData): string {
+    const raw = String(g?.image ?? '').trim();
+    const bad = !raw || ['null', 'undefined'].includes(raw.toLowerCase());
+    return bad ? FALLBACK_IMG : raw;
+  }
+
+  // Image load na ho (403 / 404) to default lagao. Default bhi fail ho to loop nahi banta.
+  onImgError(ev: Event): void {
+    const el = ev.target as HTMLImageElement;
+    if (el.dataset['fallback'] === '1') return;
+    el.dataset['fallback'] = '1';
+    el.src = FALLBACK_IMG;
   }
 
   /* ---------- Grant type chips (multi-select) <-> filter sync ----------

@@ -57,6 +57,7 @@ const API_VIEW_TYPE = 'Local';
 
 // Post date ke itne din ke andar ho to "NEW" badge
 const NEW_DAYS = 7;
+const FALLBACK_IMG = '/png/grant-default.png';
 
 @Component({
   selector: 'app-deadline-calendar',
@@ -971,9 +972,17 @@ export class DeadlineCalendar implements OnInit {
     this.loadGrants();
   }
 
+  imageSrc(g: GrantCardData): string {
+    const raw = String(g?.image ?? '').trim();
+    const bad = !raw || ['null', 'undefined'].includes(raw.toLowerCase());
+    return bad ? FALLBACK_IMG : raw;
+  }
   // Image load fail ho to icon fallback dikhega
-  onImgError(g: GrantCardData): void {
-    g.image = '';
+  onImgError(ev: Event): void {
+    const el = ev.target as HTMLImageElement;
+    if (el.dataset['fallback'] === '1') return;
+    el.dataset['fallback'] = '1';
+    el.src = FALLBACK_IMG;
   }
 
   // Full details page (Grid card click, "View Full Details" button, aur mobile par row tap)

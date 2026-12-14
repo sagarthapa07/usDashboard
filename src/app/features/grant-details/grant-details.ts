@@ -20,6 +20,9 @@ import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { NotiPopupService } from '../../core/notipopup';
 
+// Image na aaye ya toot jaye to ye dikhegi (dashboard jaisa hi path)
+const FALLBACK_IMG = 'png/grant-default.png';
+
 type RailKey = 'state' | 'thematic';
 type SideKey = 'focus' | 'counties' | 'states';
 
@@ -60,14 +63,8 @@ export class GrantDetails {
   errorMsg = '';
   private slug = '';
 
-  // Hero ke andar rang-birangi bars (image na ho tab)
-  bars = [
-    { h: 105, c: '#ef4a5a' },
-    { h: 150, c: '#f0872e' },
-    { h: 175, c: '#f2c94c' },
-    { h: 135, c: '#22a99a' },
-    { h: 100, c: '#5b5bd6' },
-  ];
+  // true = API wali image load nahi hui, ab default image dikhao
+  private imgFailed = false;
 
   /* =====================================================
      CAROUSEL STATE
@@ -135,6 +132,7 @@ export class GrantDetails {
           this.bookmarkId = 0;
           this.referenceId = 0;
           this.saving = false;
+          this.imgFailed = false;
           this.alertMatch = null;
           this.alertState = 'idle';
           this.searchOpen = { focus: false, counties: false, states: false };
@@ -181,6 +179,7 @@ export class GrantDetails {
     const slug = this.slug;
     this.detail = null;
     this.errorMsg = '';
+    this.imgFailed = false;
 
     if (!slug) {
       this.loading = false;
@@ -316,6 +315,24 @@ export class GrantDetails {
       relatedThematic: [], // TODO: related API aane par
       contentHtml,
     };
+  }
+
+  /* =====================================================
+     HERO IMAGE (fallback)
+     ===================================================== */
+  // Image khali / "null" / "undefined" ho, ya load fail ho chuki ho to default image
+  get heroImage(): string {
+    if (this.imgFailed) return FALLBACK_IMG;
+    const raw = String(this.detail?.image ?? '').trim();
+    const bad = !raw || ['null', 'undefined'].includes(raw.toLowerCase());
+    return bad ? FALLBACK_IMG : raw;
+  }
+
+  // Image load na ho (403 / 404) to default lagao. Default bhi fail ho to dobara nahi chalta (loop nahi).
+  onImgError(): void {
+    if (this.imgFailed) return;
+    this.imgFailed = true;
+    this.cdr.markForCheck();
   }
 
   private stripHtml(html: string): string {

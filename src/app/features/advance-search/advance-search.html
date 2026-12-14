@@ -137,11 +137,12 @@
           <article class="gcard" (click)="openGrant(g)" tabindex="0" (keydown.enter)="openGrant(g)">
             <div class="g-head">
               <div class="tile" [ngClass]="visual(g).cls">
-                @if (g.image) {
-                  <img [src]="g.image" [alt]="g.title" loading="lazy" />
-                } @else {
-                  <i class="bi" [ngClass]="visual(g).icon"></i>
-                }
+                <img
+                  [src]="imageSrc(g)"
+                  [alt]="g.title"
+                  loading="lazy"
+                  (error)="onImgError($event)"
+                />
               </div>
               <div class="g-info">
                 <h3>{{ g.title }}</h3>

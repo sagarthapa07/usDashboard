@@ -127,11 +127,12 @@
             <article class="gc" tabindex="0" (click)="onView(g)" (keydown.enter)="onView(g)">
               <div class="gc-top">
                 <div class="tile" [class]="'tone-' + g.tone">
-                  @if (g.image) {
-                    <img [src]="g.image" [alt]="g.title" loading="lazy" (error)="onImgError(g)" />
-                  } @else {
-                    <!-- <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i> -->
-                  }
+                  <img
+                    [src]="imageSrc(g)"
+                    [alt]="g.title"
+                    loading="lazy"
+                    (error)="onImgError($event)"
+                  />
                 </div>
 
                 <div class="gc-info">
@@ -196,11 +197,12 @@
                   (keydown.enter)="onSelect(g)"
                 >
                   <div class="tile sm" [class]="'tone-' + g.tone">
-                    @if (g.image) {
-                      <img [src]="g.image" [alt]="g.title" loading="lazy" (error)="onImgError(g)" />
-                    } @else {
-                      <!-- <i class="bi" [class]="g.icon ?? 'bi-geo-alt'"></i> -->
-                    }
+                    <img
+                      [src]="imageSrc(g)"
+                      [alt]="g.title"
+                      loading="lazy"
+                      (error)="onImgError($event)"
+                    />
                   </div>
 
                   <div class="lrb">

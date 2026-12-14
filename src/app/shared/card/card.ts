@@ -2,6 +2,9 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { GrantCardData } from '../../../datatype';
 
+// Image na aaye ya toot jaye to ye dikhegi
+const FALLBACK_IMG = '/png/grant-default.png';
+
 @Component({
   selector: 'app-card',
   imports: [DatePipe],
@@ -24,6 +27,21 @@ export class Card {
 
   get amountAvailable(): boolean {
     return !/not available/i.test(this.grant.amount);
+  }
+
+  // Image khali / "null" / "undefined" ho to default image
+  get imageSrc(): string {
+    const raw = String(this.grant?.image ?? '').trim();
+    const bad = !raw || ['null', 'undefined'].includes(raw.toLowerCase());
+    return bad ? FALLBACK_IMG : raw;
+  }
+
+  // Image load na ho (403 / 404) to default lagao. Default bhi fail ho to loop nahi banta.
+  onImgError(ev: Event): void {
+    const el = ev.target as HTMLImageElement;
+    if (el.dataset['fallback'] === '1') return;
+    el.dataset['fallback'] = '1';
+    el.src = FALLBACK_IMG;
   }
 
   onFav(): void {

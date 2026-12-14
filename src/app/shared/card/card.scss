@@ -112,7 +112,6 @@
     text-overflow: ellipsis;
   }
 
-
   .gc-fav {
     flex: 0 0 auto;
     width: 30px;
@@ -435,9 +434,11 @@
     box-shadow: inset 3px 0 0 var(--primaryClr);
   }
   .thumb-img {
-    width: 15%;
-    height: 15%;
+    flex: 0 0 auto;
+    width: 76px;
+    height: 76px;
     object-fit: cover;
-    border-radius: 20%;
+    border-radius: 12px;
+    background: var(--primaryLightClr);
   }
 }

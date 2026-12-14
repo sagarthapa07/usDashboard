@@ -2,6 +2,7 @@ import {
   ChangeDetectorRef,
   Component,
   DestroyRef,
+  ElementRef,
   HostListener,
   OnInit,
   PLATFORM_ID,
@@ -51,6 +52,8 @@ const API_VIEW_TYPE = 'Local';
 // Post date ke itne din ke andar ho to "NEW" badge
 const NEW_DAYS = 7;
 
+const FALLBACK_IMG = 'png/grant-default.png';
+
 @Component({
   selector: 'app-leatest-grant',
   imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
@@ -64,6 +67,7 @@ export class LeatestGrant implements OnInit {
     private auth: Auth,
     private cdr: ChangeDetectorRef,
     private noti: NotiPopupService,
+    private host: ElementRef<HTMLElement>,
   ) {}
 
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -135,12 +139,23 @@ export class LeatestGrant implements OnInit {
 
   ngOnInit(): void {
     if (this.isBrowser) {
+      // img ka error event bubble nahi hota, isliye capture=true
+      const el = this.host.nativeElement;
+      el.addEventListener('error', this.onImgError, true);
+      this.destroyRef.onDestroy(() => el.removeEventListener('error', this.onImgError, true));
+
       // memberId pehle resolve hoga, phir list load (taaki memberId list API ko mil sake)
       this.resolveMemberId()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.loadGrants());
     }
   }
+  private onImgError = (ev: Event): void => {
+    const img = ev.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.getAttribute('src') === FALLBACK_IMG) return; // loop na bane
+    img.src = FALLBACK_IMG;
+  };
 
   /* =====================================================
      MEMBER ID (number) - auth se, nahi mila to cookie key decrypt karke
@@ -199,9 +214,9 @@ export class LeatestGrant implements OnInit {
       donor: r.donorAgency ?? '',
       amount: r.grantSize ?? '',
       type: r.grantType ?? 'Grant',
-      state: 'United States', // naye list response me state nahi aati
+      state: 'United States',
       description: String(r.shortIntro ?? '').trim(),
-      image: r.grantLogoImage ?? '',
+      image: String(r.grantLogoImage ?? '').trim() || FALLBACK_IMG,
       isNew: this.isRecent(posted),
       isFav: false,
     } as unknown as GrantCardData;
@@ -213,9 +228,7 @@ export class LeatestGrant implements OnInit {
      Response: { successCode: 1, item1: [...grants], item2: total }
      ===================================================== */
   loadGrants(): void {
-    // Purani request cancel (page / filter jaldi badalne par purana response overwrite na kare)
     this.listSub?.unsubscribe();
-
     const f = this.applied;
     this.today = todayStr();
     this.loading = true;

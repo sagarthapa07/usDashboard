@@ -91,11 +91,13 @@
 } @else {
   <!-- ============ DESIGN 3: ROW (table / list) ============ -->
   <article class="gc gc-row-card" [class.sel]="selected">
-    @if (grant.image) {
-      <img class="thumb-img" [src]="grant.image" [alt]="grant.title" loading="lazy" />
-    } @else {
-      <i class="bi"></i>
-    }
+    <img
+      class="thumb-img"
+      [src]="imageSrc"
+      [alt]="grant.title"
+      loading="lazy"
+      (error)="onImgError($event)"
+    />
 
     <div class="gc-body">
       <div class="gcr-badges">

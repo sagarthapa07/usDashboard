@@ -21,17 +21,8 @@
           <i class="bi" [class.bi-bookmark]="!saved" [class.bi-bookmark-fill]="saved"></i>
           <span>{{ saved ? 'Saved' : 'Save' }}</span>
         </button>
-
         <div class="hero-img">
-          @if (d.image) {
-            <img [src]="d.image" alt="" />
-          } @else {
-            <div class="hero-art" aria-hidden="true">
-              @for (b of bars; track $index) {
-                <span [style.height.px]="b.h" [style.background]="b.c"></span>
-              }
-            </div>
-          }
+          <img [src]="heroImage" [alt]="d.title" (error)="onImgError()" />
         </div>
 
         <div class="hero-body">
