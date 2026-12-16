@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import { DropdownItem, GrantCardData, GrantDetailView, Urgency } from '../../../datatype';
 import { Api } from '../../core/api';
@@ -44,7 +45,7 @@ const NEW_DAYS = 7;
 
 @Component({
   selector: 'app-upcoming-deadlines',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker, CompareButton],
   templateUrl: './upcoming-deadlines.html',
   styleUrl: './upcoming-deadlines.scss',
 })
@@ -587,9 +588,9 @@ export class UpcomingDeadline implements OnInit {
     this.api
       .removeBookmark({
         bookmarkId: favoriteId,
-        referenceId: 0,
-        memberId: 0,
-        recordType: '',
+        referenceId: Number(g.id),
+        memberId: this.memberId,
+        recordType: 'Funding opportunity',
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

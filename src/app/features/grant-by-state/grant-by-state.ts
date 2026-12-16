@@ -36,6 +36,7 @@ import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -112,7 +113,7 @@ function mapApiGrant(g: ApiGrantItem): GrantCardData {
 
 @Component({
   selector: 'app-grant-by-state',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, CompareButton],
   templateUrl: './grant-by-state.html',
   styleUrl: './grant-by-state.scss',
 })

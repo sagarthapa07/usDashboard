@@ -34,15 +34,19 @@
     }
   </nav>
 
-  <!-- Search box -->
+  <!-- Search box (Ctrl/Cmd + K se focus hota hai) -->
   <div class="search-box">
     <i class="bi bi-search"></i>
     <input
+      #searchInput
       type="text"
       placeholder="Search grants, donors, or grant ID…"
+      aria-label="Search grants"
+      aria-keyshortcuts="Control+K Meta+K"
       [value]="searchText"
       (input)="searchText = $any($event.target).value"
       (keydown.enter)="onSearch()"
+      (keydown.escape)="onSearchEsc($event)"
     />
     <kbd>⌘ K</kbd>
   </div>

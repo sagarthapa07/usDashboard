@@ -4,10 +4,14 @@ import {
   EventEmitter,
   HostListener,
   Input,
+  OnDestroy,
   OnInit,
   Output,
+  PLATFORM_ID,
+  ViewChild,
+  inject,
 } from '@angular/core';
-import { NgFor, NgIf } from '@angular/common';
+import { NgFor, NgIf, isPlatformBrowser } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
@@ -54,12 +58,17 @@ const HELP_URL = 'https://support.grantsforus.app/hc/en-us/requests/new';
   templateUrl: './topbar.html',
   styleUrl: './topbar.scss',
 })
-export class Topbar implements OnInit {
+export class Topbar implements OnInit, OnDestroy {
   @Input() isSidebarClosed = false;
   @Input() pageName = MOCK_PAGE_NAME;
   @Input() notificationCount = MOCK_NOTIFICATION_COUNT;
   @Output() menuToggle = new EventEmitter<void>();
   @Output() signOut = new EventEmitter<void>(); // parent me kuch extra karna ho to
+
+  // Search input (Ctrl/Cmd + K se isi par focus aata hai)
+  @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
+
+  private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   /* =====================================================
      DATA: naam + plan Auth se, baaki mock-data.ts se
@@ -103,9 +112,20 @@ export class Topbar implements OnInit {
     });
   }
 
-  // Page khulte hi URL se breadcrumb set karo
+  // Page khulte hi URL se breadcrumb set karo + shortcut listener lagao
   ngOnInit(): void {
     this.setCrumbs(this.router.url);
+
+    // capture=true: browser ya koi aur handler se pehle hum event pakad lete hain
+    if (this.isBrowser) {
+      document.addEventListener('keydown', this.onShortcut, true);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.isBrowser) {
+      document.removeEventListener('keydown', this.onShortcut, true);
+    }
   }
 
   private cleanPath(url: string): string {
@@ -151,14 +171,19 @@ export class Topbar implements OnInit {
     // 5) Fallback
     const last = parts[parts.length - 1];
     if (!last) return null;
-    return [decodeURIComponent(last).replace(/-/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())];
+    return [
+      decodeURIComponent(last)
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, (m) => m.toUpperCase()),
+    ];
   }
 
   private setCrumbs(url: string): void {
     const path = this.cleanPath(url);
     this.currentPath = path;
-    this.searchText =
-      path === '/search' ? (this.router.parseUrl(url).queryParams['q'] ?? '') : this.searchText;
+
+    // /search par URL ke ?q= se text, baaki har page par search box khali
+    this.searchText = path === '/search' ? (this.router.parseUrl(url).queryParams['q'] ?? '') : '';
 
     const labels = this.resolveLabels(path);
     if (!labels) return;
@@ -215,6 +240,27 @@ export class Topbar implements OnInit {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.isUserMenuOpen = false;
+  }
+
+  /* Windows/Linux: Ctrl + K | Mac: Cmd + K  -> search box par focus */
+  private onShortcut = (event: KeyboardEvent): void => {
+    const isK = event.key?.toLowerCase() === 'k' || event.code === 'KeyK';
+    if (!isK || !(event.ctrlKey || event.metaKey)) return;
+    if (event.altKey || event.shiftKey) return;
+
+    event.preventDefault(); // browser ka apna Ctrl+K shortcut roko
+    event.stopPropagation();
+    this.isUserMenuOpen = false;
+
+    const input = this.searchInput?.nativeElement;
+    if (!input) return;
+    input.focus();
+    input.select(); // purana text ho to select ho jaye, type karte hi replace
+  };
+
+  /* Search box me Esc dabane par focus hata do */
+  onSearchEsc(event: Event): void {
+    (event.target as HTMLInputElement).blur();
   }
 
   /* Enter dabane par full search page kholo */

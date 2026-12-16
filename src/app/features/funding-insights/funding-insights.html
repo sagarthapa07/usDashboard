@@ -1,0 +1,666 @@
+<div class="fi">
+  <!-- ================= HERO ================= -->
+  <section class="hero">
+    <div>
+      <h1>Funding Insights <span>&amp; Analytics</span></h1>
+      <p>
+        Explore funding trends, grant opportunities, and sector-wise analysis across the United
+        States.
+      </p>
+    </div>
+    <svg class="hero-art" viewBox="0 0 230 100" aria-hidden="true">
+      @for (h of [12, 22, 22, 38, 28, 38, 52, 68]; track $index) {
+        <rect [attr.x]="10 + $index * 27" [attr.y]="96 - h" width="17" [attr.height]="h" rx="2" />
+      }
+      <polyline points="8,76 42,58 72,62 106,38 140,52 168,34 198,12" />
+      @for (p of [[42, 58], [72, 62], [106, 38], [140, 52], [168, 34]]; track $index) {
+        <circle [attr.cx]="p[0]" [attr.cy]="p[1]" r="2.5" />
+      }
+      <circle class="glow" cx="198" cy="12" r="9" />
+      <circle cx="198" cy="12" r="4.5" />
+    </svg>
+  </section>
+
+  <!-- ================= TABS + FILTERS ================= -->
+  <div class="bar">
+    <nav class="tabs" aria-label="Insights sections">
+      @for (t of tabs; track t.key) {
+        <button
+          type="button"
+          [class.active]="tab() === t.key"
+          [attr.aria-current]="tab() === t.key ? 'page' : null"
+          (click)="tab.set(t.key)"
+        >
+          <i [class]="'bi ' + t.icon"></i> {{ t.label }}
+        </button>
+      }
+    </nav>
+
+    <div class="filters">
+      <label class="pick">
+        <i class="bi bi-calendar4"></i>
+        <select #m aria-label="Period" (change)="setMonths(m.value)">
+          @for (p of periods; track p.months) {
+            <option [value]="p.months" [selected]="p.months === months()">{{ p.label }}</option>
+          }
+        </select>
+        <i class="bi bi-chevron-down"></i>
+      </label>
+      <label class="pick">
+        <i class="bi bi-layers"></i>
+        <select #ty aria-label="Grant type" (change)="setType(ty.value)">
+          <option value="">All Grant Types</option>
+          @for (t of types; track t.key) {
+            <option [value]="t.key" [selected]="t.key === type()">{{ t.label }}</option>
+          }
+        </select>
+        <i class="bi bi-chevron-down"></i>
+      </label>
+    </div>
+  </div>
+
+  @if (failed() && !loading()) {
+    <div class="error" role="alert">
+      <i class="bi bi-exclamation-circle"></i>
+      <span>Some numbers could not be loaded.</span>
+      <button type="button" (click)="load()">Retry</button>
+    </div>
+  }
+
+  <!-- ================= KPI CARDS ================= -->
+  @if (tab() === 'overview' || tab() === 'trends') {
+    <section class="kpis">
+      @for (c of cards(); track c.icon) {
+        <article class="kpi" [attr.data-tone]="c.tone">
+          <span class="kpi-icon"><i [class]="'bi ' + c.icon"></i></span>
+          <div class="kpi-body">
+            <h3>{{ c.title }}</h3>
+            @if (c.value === undefined) {
+              <div class="sk kpi-sk"></div>
+            } @else {
+              <div class="kpi-num">
+                <strong>{{
+                  c.value === null ? '—' : c.money ? money(c.value) : (c.value | number)
+                }}</strong>
+                @if (c.delta !== null) {
+                  <span class="delta" [class.down]="c.delta < 0">
+                    <i class="bi" [class]="c.delta < 0 ? 'bi-arrow-down' : 'bi-arrow-up'"></i>
+                    {{ c.delta > 0 ? '+' : '' }}{{ c.delta | number: '1.1-1' }}%
+                  </span>
+                }
+              </div>
+            }
+            <p>{{ c.note }}</p>
+          </div>
+        </article>
+      }
+    </section>
+  }
+
+  @switch (tab()) {
+    <!-- ================= OVERVIEW ================= -->
+    @case ('overview') {
+      <div class="row-a">
+        <ng-container [ngTemplateOutlet]="trendCard" />
+        <ng-container [ngTemplateOutlet]="sectorCard" />
+      </div>
+
+      <div class="row-b">
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-map"></i> Grant Distribution by State</h2>
+          </header>
+          <div class="map-side">
+            <ng-container [ngTemplateOutlet]="map" [ngTemplateOutletContext]="{ labels: false }" />
+            <ng-container [ngTemplateOutlet]="mapLegend" />
+          </div>
+        </section>
+
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-trophy-fill"></i> Top 5 States by Grants</h2>
+          </header>
+          @if (statesReady()) {
+            <div class="top5">
+              @for (s of topStates(); track s.code) {
+                <button type="button" (click)="pickState(s.code)">
+                  <span class="name">{{ s.name }}</span>
+                  <span class="track">
+                    <span class="fill" [style.width.%]="(s.count / maxState()) * 100"></span>
+                  </span>
+                  <b>{{ s.count | number }}</b>
+                </button>
+              } @empty {
+                <p class="empty">No state data available.</p>
+              }
+            </div>
+          } @else {
+            @for (i of [1, 2, 3, 4, 5]; track i) {
+              <div class="sk line-sk"></div>
+            }
+          }
+        </section>
+
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-stars"></i> Key Insights</h2>
+          </header>
+          <ul class="insights">
+            @for (k of insights(); track k.icon) {
+              <li [attr.data-tone]="k.tone">
+                <i [class]="'bi ' + k.icon"></i>
+                <span
+                  ><b>{{ k.strong }}</b> {{ k.text }}</span
+                >
+              </li>
+            }
+            @if (loading() && insights().length < 4) {
+              <li class="sk line-sk"></li>
+            }
+          </ul>
+        </section>
+      </div>
+    }
+
+    <!-- ================= TRENDS ================= -->
+    @case ('trends') {
+      <ng-container [ngTemplateOutlet]="trendCard" />
+      <section class="card">
+        <header>
+          <h2><i class="bi bi-table"></i> Month by Month</h2>
+        </header>
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Grants published</th>
+                <th>Estimated funding</th>
+                <th>Change from last month</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (m of trend(); track m.full) {
+                <tr>
+                  <td>
+                    <b>{{ m.full }}</b>
+                    @if (m.partial) {
+                      <small>till today</small>
+                    }
+                  </td>
+                  <td>{{ m.count == null ? '—' : (m.count | number) }}</td>
+                  <td>{{ m.funding == null ? '—' : money(m.funding) }}</td>
+                  <td>
+                    @if (m.delta === null) {
+                      —
+                    } @else {
+                      <span class="delta" [class.down]="m.delta < 0">
+                        <i class="bi" [class]="m.delta < 0 ? 'bi-arrow-down' : 'bi-arrow-up'"></i>
+                        {{ m.delta > 0 ? '+' : '' }}{{ m.delta | number: '1.1-1' }}%
+                      </span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    <!-- ================= BY STATE ================= -->
+    @case ('state') {
+      <section class="card">
+        <header>
+          <h2><i class="bi bi-map"></i> Grant Distribution by State</h2>
+          <div class="seg">
+            @for (mode of mapModes; track mode.key) {
+              <button
+                type="button"
+                [class.active]="mapMode() === mode.key"
+                [attr.aria-pressed]="mapMode() === mode.key"
+                (click)="mapMode.set(mode.key)"
+              >
+                {{ mode.label }}
+              </button>
+            }
+          </div>
+        </header>
+
+        <div class="map-full">
+          <div>
+            <ng-container [ngTemplateOutlet]="map" [ngTemplateOutletContext]="{ labels: true }" />
+            <ng-container [ngTemplateOutlet]="mapLegend" />
+          </div>
+
+          <aside class="states">
+            <div class="state-box">
+              @if (selected(); as s) {
+                <button type="button" class="link" (click)="selectedCode.set(null)">
+                  <i class="bi bi-arrow-left"></i> All states
+                </button>
+                <h3>{{ s.name }}</h3>
+                <strong>{{ s.count == null ? '—' : (s.count | number) }}</strong>
+                <span>grants available in this state</span>
+                <button type="button" class="btn" (click)="viewStateGrants(s.name)">
+                  View Grants <i class="bi bi-arrow-right"></i>
+                </button>
+              } @else {
+                <h3>United States</h3>
+                <strong>{{ allStates() == null ? '—' : (allStates() | number) }}</strong>
+                <span>grants in total. Select a state for details.</span>
+              }
+            </div>
+
+            <label class="find">
+              <i class="bi bi-search"></i>
+              <input
+                #q
+                type="search"
+                placeholder="Search states..."
+                aria-label="Search states"
+                [value]="stateSearch()"
+                (input)="stateSearch.set(q.value)"
+              />
+            </label>
+
+            <div class="state-list">
+              @for (s of foundStates(); track s.code) {
+                <button
+                  type="button"
+                  [class.active]="selectedCode() === s.code"
+                  (click)="pickState(s.code)"
+                  (mouseenter)="hoverCode.set(s.code)"
+                  (mouseleave)="hoverCode.set(null)"
+                >
+                  <span>{{ s.name }}</span>
+                  <b>{{ s.count | number }}</b>
+                </button>
+              } @empty {
+                <p class="empty">
+                  {{ statesReady() ? 'No matching states.' : 'Loading states...' }}
+                </p>
+              }
+            </div>
+          </aside>
+        </div>
+        <p class="hint">
+          <i class="bi bi-info-circle"></i> All available grants, same as Grant Map. The period and
+          type filters do not apply here. One grant can cover many states, so state numbers do not
+          add up to the total.
+        </p>
+      </section>
+    }
+
+    <!-- ================= BY SECTOR ================= -->
+    @case ('sector') {
+      <div class="row-half">
+        <ng-container [ngTemplateOutlet]="sectorCard" />
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-bar-chart-steps"></i> Grants in Each Sector</h2>
+          </header>
+          @if (sectorsReady()) {
+            <div class="bars">
+              @for (s of sectors(); track s.name) {
+                <div>
+                  <p>
+                    <span>{{ s.label }}</span> <b>{{ s.count | number }}</b>
+                  </p>
+                  <span class="track">
+                    <span
+                      class="fill"
+                      [style.width.%]="(s.count / maxSector()) * 100"
+                      [style.background]="s.color"
+                    ></span>
+                  </span>
+                </div>
+              }
+            </div>
+          } @else {
+            @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+              <div class="sk line-sk"></div>
+            }
+          }
+          <p class="hint">
+            <i class="bi bi-info-circle"></i> One grant can belong to more than one sector.
+          </p>
+        </section>
+      </div>
+    }
+
+    <!-- ================= DONOR INSIGHTS ================= -->
+    @case ('donor') {
+      <div class="row-half">
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-bank"></i> Most Active Donors</h2>
+          </header>
+          <div class="bars">
+            @for (d of topDonors(); track d.name) {
+              <div>
+                <p>
+                  <span>{{ d.name }}</span> <b>{{ d.count }}</b>
+                </p>
+                <span class="track">
+                  <span class="fill" [style.width.%]="(d.count / topDonors()[0].count) * 100"></span>
+                </span>
+              </div>
+            } @empty {
+              <ng-container [ngTemplateOutlet]="noSample" />
+            }
+          </div>
+        </section>
+        <section class="card">
+          <header>
+            <h2><i class="bi bi-tags"></i> Grant Types</h2>
+          </header>
+          <div class="bars">
+            @for (d of topTypes(); track d.name) {
+              <div>
+                <p>
+                  <span>{{ d.name }}</span> <b>{{ d.count }}</b>
+                </p>
+                <span class="track">
+                  <span class="fill" [style.width.%]="(d.count / topTypes()[0].count) * 100"></span>
+                </span>
+              </div>
+            } @empty {
+              <ng-container [ngTemplateOutlet]="noSample" />
+            }
+          </div>
+        </section>
+      </div>
+
+      <section class="card">
+        <header>
+          <h2><i class="bi bi-clock-history"></i> Recently Published Grants</h2>
+        </header>
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th>Grant</th>
+                <th>Type</th>
+                <th>Funding range</th>
+                <th>Deadline</th>
+                <th><span class="sr">Open</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (g of recent(); track $index) {
+                <tr>
+                  <td>
+                    <b>{{ g.title }}</b>
+                    <small>{{ g.donor }}</small>
+                  </td>
+                  <td>{{ g.type }}</td>
+                  <td class="amount">{{ g.amount }}</td>
+                  <td>{{ g.deadline }}</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="open"
+                      [attr.aria-label]="'View ' + g.title"
+                      [disabled]="!g.url"
+                      (click)="openGrant(g)"
+                    >
+                      <i class="bi bi-arrow-up-right"></i>
+                    </button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5"><ng-container [ngTemplateOutlet]="noSample" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="hint">
+          <i class="bi bi-info-circle"></i> Donor Insights use the latest {{ sampleSize }} grants of
+          the selected period.
+        </p>
+      </section>
+    }
+
+    <!-- ================= REPORTS ================= -->
+    @case ('reports') {
+      <div class="reports">
+        @for (r of reports; track r.key) {
+          <article class="card">
+            <span class="report-icon"><i [class]="'bi ' + r.icon"></i></span>
+            <h3>{{ r.title }}</h3>
+            <p>{{ r.text }}</p>
+            <button
+              type="button"
+              class="btn"
+              [disabled]="!reportReady(r.key)"
+              (click)="download(r.key)"
+            >
+              <i class="bi bi-file-earmark-excel"></i>
+              {{
+                reportReady(r.key) ? 'Download Excel' : loading() ? 'Preparing...' : 'Not available'
+              }}
+            </button>
+          </article>
+        }
+      </div>
+    }
+  }
+</div>
+
+<!-- ================= TREND CARD ================= -->
+<ng-template #trendCard>
+  <section class="card">
+    <header>
+      <h2><i class="bi bi-bar-chart-line"></i> Grant Opportunities Trend</h2>
+      <div class="seg">
+        <button
+          type="button"
+          [class.active]="trendMode() === 'grants'"
+          [attr.aria-pressed]="trendMode() === 'grants'"
+          (click)="trendMode.set('grants')"
+        >
+          Grants
+        </button>
+        <button
+          type="button"
+          [class.active]="trendMode() === 'funding'"
+          [attr.aria-pressed]="trendMode() === 'funding'"
+          (click)="trendMode.set('funding')"
+        >
+          Funding ($)
+        </button>
+      </div>
+    </header>
+
+    @if (trendFailed()) {
+      <p class="empty">This chart could not be loaded.</p>
+    } @else if (trendReady()) {
+      <div class="chart">
+        <svg
+          [attr.viewBox]="'0 0 ' + chart.w + ' ' + chart.h"
+          role="img"
+          aria-label="Grants published each month"
+          (mouseleave)="hoverMonth.set(null)"
+        >
+          <defs>
+            <linearGradient id="fiArea" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" class="g1" />
+              <stop offset="1" class="g2" />
+            </linearGradient>
+          </defs>
+
+          @for (t of line().ticks; track $index) {
+            <line
+              class="grid"
+              [attr.x1]="chart.left"
+              [attr.x2]="chart.w - chart.right"
+              [attr.y1]="t.y"
+              [attr.y2]="t.y"
+            />
+            <text class="axis" [attr.x]="chart.left - 12" [attr.y]="t.y + 4" text-anchor="end">
+              {{ t.label }}
+            </text>
+          }
+
+          <path class="area" [attr.d]="line().area" />
+          <path class="curve" [attr.d]="line().d" />
+
+          @if (activePoint(); as p) {
+            <line
+              class="guide"
+              [attr.x1]="p.x"
+              [attr.x2]="p.x"
+              [attr.y1]="p.y"
+              [attr.y2]="chart.h - chart.bottom"
+            />
+          }
+
+          @for (p of line().points; track $index) {
+            <text class="axis" [attr.x]="p.x" [attr.y]="chart.h - 8" text-anchor="middle">
+              {{ p.name }}
+            </text>
+            <circle class="dot" [attr.cx]="p.x" [attr.cy]="p.y" r="4.5" />
+            <rect
+              class="hit"
+              [attr.x]="p.x - line().gap / 2"
+              y="0"
+              [attr.width]="line().gap"
+              [attr.height]="chart.h"
+              (mouseenter)="hoverMonth.set($index)"
+              (click)="hoverMonth.set($index)"
+            >
+              <title>{{ p.title }}</title>
+            </rect>
+          }
+
+          @if (activePoint(); as p) {
+            <g class="tag" [attr.transform]="'translate(' + p.x + ' ' + (p.y - 12) + ')'">
+              <path d="M-5,-1L5,-1L0,5Z" />
+              <rect
+                [attr.x]="p.shift - p.half"
+                y="-23"
+                [attr.width]="p.half * 2"
+                height="23"
+                rx="5"
+              />
+              <text [attr.x]="p.shift" y="-7" text-anchor="middle">{{ p.label }}</text>
+            </g>
+          }
+        </svg>
+      </div>
+      @if (trendMode() === 'funding') {
+        <p class="hint">
+          <i class="bi bi-info-circle"></i> Added from the funding range of every grant published in
+          the month. Grants without an amount are not included.
+        </p>
+      }
+    } @else {
+      <div class="sk chart-sk"></div>
+    }
+  </section>
+</ng-template>
+
+<!-- ================= SECTOR CARD ================= -->
+<ng-template #sectorCard>
+  <section class="card">
+    <header>
+      <h2><i class="bi bi-pie-chart"></i> Grants by Sector</h2>
+    </header>
+    @if (sectorsReady()) {
+      <div class="donut">
+        <svg viewBox="-102 -102 204 204" role="img" aria-label="Share of grants by sector">
+          @for (s of sectors(); track s.name) {
+            <path
+              [attr.d]="s.d"
+              [attr.fill]="s.color"
+              [class.dim]="hoverSector() && hoverSector() !== s.name"
+              (mouseenter)="hoverSector.set(s.name)"
+              (mouseleave)="hoverSector.set(null)"
+            >
+              <title>{{ s.label }}: {{ s.count | number }} grants</title>
+            </path>
+          }
+          <text class="mid" y="-2" text-anchor="middle">
+            {{ donutCenter().value === null ? '—' : (donutCenter().value | number) }}
+          </text>
+          <text class="mid-label" y="16" text-anchor="middle">{{ donutCenter().label }}</text>
+        </svg>
+        <ul>
+          @for (s of sectors(); track s.name) {
+            <li (mouseenter)="hoverSector.set(s.name)" (mouseleave)="hoverSector.set(null)">
+              <i [style.background]="s.color"></i>
+              <span>{{ s.label }}</span>
+              <b>{{ s.percent | number: '1.1-1' }}%</b>
+            </li>
+          }
+        </ul>
+      </div>
+    } @else {
+      <div class="sk chart-sk"></div>
+    }
+  </section>
+</ng-template>
+
+<!-- ================= MAP ================= -->
+<ng-template #map let-labels="labels">
+  <div class="map">
+    <svg [attr.viewBox]="viewBox" role="img" aria-label="Grants in each US state">
+      @for (s of mapStates(); track s.code) {
+        <path
+          [attr.d]="s.d"
+          [style.fill]="s.fill"
+          [class.on]="hoverCode() === s.code || (labels && selectedCode() === s.code)"
+          (mouseenter)="hoverCode.set(s.code)"
+          (mouseleave)="hoverCode.set(null)"
+          (click)="pickState(s.code)"
+        />
+      }
+
+      @if (labels) {
+        @for (s of mapStates(); track s.code) {
+          <g
+            class="label"
+            [class.dark]="s.dark"
+            [attr.transform]="'translate(' + s.cx + ' ' + s.cy + ')'"
+          >
+            @if (mapMode() === 'pins') {
+              <path
+                class="pin"
+                d="M0 0C-4 -9 -14 -13 -14 -24A14 14 0 1 1 14 -24C14 -13 4 -9 0 0Z"
+              />
+              <text class="pin-text" y="-21" text-anchor="middle">{{ s.count ?? '—' }}</text>
+            } @else {
+              <text y="4" text-anchor="middle">{{ mapMode() === 'names' ? s.name : s.code }}</text>
+            }
+          </g>
+        }
+      }
+    </svg>
+
+    @if (hovered(); as s) {
+      <div class="tip">
+        <b>{{ s.name }}</b>
+        {{ s.count == null ? 'Not available' : (s.count | number) + ' grants' }}
+      </div>
+    } @else if (!statesReady()) {
+      <div class="tip">Loading states {{ statesLoaded() }} / {{ stateTotal }}</div>
+    }
+  </div>
+</ng-template>
+
+<ng-template #mapLegend>
+  <ul class="legend">
+    @if (statesReady()) {
+      @for (l of legend(); track l.label) {
+        <li><i [style.background]="l.color"></i> {{ l.label }}</li>
+      }
+    }
+  </ul>
+</ng-template>
+
+<ng-template #noSample>
+  <p class="empty">{{ sample() === null ? 'Loading grants...' : 'No grants found.' }}</p>
+</ng-template>

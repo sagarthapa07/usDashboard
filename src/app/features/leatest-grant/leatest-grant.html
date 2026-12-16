@@ -120,7 +120,7 @@
           }
           <app-buttons
             class="d-save"
-            variant="outline"
+            [variant]="g.isFav ? 'primary' : 'outline'"
             size="sm"
             [icon]="g.isFav ? 'bi-bookmark-fill' : 'bi-bookmark'"
             (click)="toggleSave(g)"
@@ -250,6 +250,7 @@
               Official Website
             </app-buttons>
           }
+          <app-compare-button [url]="g.url" [title]="g.title" />
         </div>
       </aside>
     }

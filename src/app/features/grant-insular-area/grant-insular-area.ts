@@ -13,6 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, Subscription, catchError, map, of, tap } from 'rxjs';
 import {
   DropdownItem,
@@ -100,7 +101,7 @@ function mapApiGrant(g: ApiGrantItem): GrantCardData {
 
 @Component({
   selector: 'app-grant-insular-area',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, CompareButton],
   templateUrl: './grant-insular-area.html',
   styleUrl: './grant-insular-area.scss',
 })

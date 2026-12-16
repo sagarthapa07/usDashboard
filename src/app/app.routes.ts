@@ -103,7 +103,7 @@
 
 
 import { Routes } from '@angular/router';
-import { authGuard, authChildGuard } from './core/auth-guard-guard';
+import { authGuard, authChildGuard, activeMemberGuard } from './core/auth-guard-guard';
 import { Header } from './shared/header/header';
 import { Dashboard } from './features/dashboard/dashboard';
 import { LeatestGrant } from './features/leatest-grant/leatest-grant';
@@ -147,6 +147,8 @@ import { Login } from './features/login/login';
 import { Home } from './features/home/home';
 import { Pricing } from './features/pricing/pricing';
 import { PremiumFeatures } from './features/premium-features/premium-features';
+import { GrantCompare } from './features/grant-compare/grant-compare';
+import { FundingInsights } from './features/funding-insights/funding-insights';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -157,7 +159,7 @@ export const routes: Routes = [
     path: '',
     component: Header,
     canActivate: [authGuard],
-    canActivateChild: [authChildGuard],
+    canActivateChild: [authChildGuard, activeMemberGuard],
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', component: Dashboard },
@@ -198,6 +200,8 @@ export const routes: Routes = [
       { path: 'grants/insular-areas', component: GrantInsularArea },
       { path: 'grants/map', component: GrantMap },
       { path: 'search', component: FullSiteSearch },
+      { path: 'compare', component: GrantCompare },
+      { path: 'funding-insights', component: FundingInsights },
     ],
   },
   { path: '**', redirectTo: '' },

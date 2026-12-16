@@ -70,15 +70,15 @@
             <button
               type="button"
               class="heart"
-              [class.on]="favIds().has(f.recIndex)"
+              [class.on]="isFav(f)"
               (click)="toggleFav(f)"
-              [attr.aria-label]="favIds().has(f.recIndex) ? 'Remove from saved' : 'Save grant'"
-              [attr.aria-pressed]="favIds().has(f.recIndex)"
+              [attr.aria-label]="isFav(f) ? 'Remove from saved' : 'Save grant'"
+              [attr.aria-pressed]="isFav(f)"
             >
               <i
                 class="bi"
-                [class.bi-heart-fill]="favIds().has(f.recIndex)"
-                [class.bi-heart]="!favIds().has(f.recIndex)"
+                [class.bi-heart-fill]="isFav(f)"
+                [class.bi-heart]="!isFav(f)"
               ></i>
             </button>
           </div>
@@ -134,15 +134,15 @@
             <button
               type="button"
               class="sq-btn"
-              [class.on]="favIds().has(g.recIndex)"
+              [class.on]="isFav(g)"
               (click)="toggleFav(g)"
-              [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
-              [attr.aria-pressed]="favIds().has(g.recIndex)"
+              [attr.aria-label]="isFav(g) ? 'Remove from saved' : 'Save grant'"
+              [attr.aria-pressed]="isFav(g)"
             >
               <i
                 class="bi"
-                [class.bi-bookmark-fill]="favIds().has(g.recIndex)"
-                [class.bi-bookmark]="!favIds().has(g.recIndex)"
+                [class.bi-bookmark-fill]="isFav(g)"
+                [class.bi-bookmark]="!isFav(g)"
               ></i>
             </button>
           </article>
@@ -260,15 +260,15 @@
                 <button
                   type="button"
                   class="sq-btn"
-                  [class.on]="favIds().has(g.recIndex)"
+                  [class.on]="isFav(g)"
                   (click)="toggleFav(g)"
-                  [attr.aria-label]="favIds().has(g.recIndex) ? 'Remove from saved' : 'Save grant'"
-                  [attr.aria-pressed]="favIds().has(g.recIndex)"
+                  [attr.aria-label]="isFav(g) ? 'Remove from saved' : 'Save grant'"
+                  [attr.aria-pressed]="isFav(g)"
                 >
                   <i
                     class="bi"
-                    [class.bi-bookmark-fill]="favIds().has(g.recIndex)"
-                    [class.bi-bookmark]="!favIds().has(g.recIndex)"
+                    [class.bi-bookmark-fill]="isFav(g)"
+                    [class.bi-bookmark]="!isFav(g)"
                   ></i>
                 </button>
               </div>

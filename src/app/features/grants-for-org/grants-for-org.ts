@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Subscription } from 'rxjs';
 import {
   DropdownItem,
@@ -105,7 +106,7 @@ function mapEntityGrant(g: EntityGrantItem): GrantCardData {
 
 @Component({
   selector: 'app-grants-for-org',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker, CompareButton],
   templateUrl: './grants-for-org.html',
   styleUrl: './grants-for-org.scss',
 })

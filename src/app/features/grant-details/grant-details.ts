@@ -9,6 +9,9 @@ import {
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+
+import { CompareService } from '../../core/compare';
+import { friendlyUrl } from '../../core/grant-utils';
 import { Observable, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import {
   AddBookmarkRequest,
@@ -51,6 +54,7 @@ interface GrantDetailVM extends GrantDetail {
 export class GrantDetails {
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private host = inject(ElementRef<HTMLElement>);
+  compare = inject(CompareService);
 
   // Numeric memberId (auth se, nahi mila to cookie key decrypt karke)
   private memberId = 0;
@@ -708,6 +712,21 @@ export class GrantDetails {
     });
   }
 
+  // Latest page wala hi slug format, taaki same grant do baar add na ho
+  get compareSlug(): string {
+    return friendlyUrl(this.slug) || this.slug;
+  }
+
+  toggleCompare(): void {
+    if (!this.detail) return;
+    const result = this.compare.toggle({ slug: this.compareSlug, title: this.detail.title });
+    if (result === 'full') this.noti.error('You can compare up to 3 grants.');
+  }
+
+  openCompare(): void {
+    this.router.navigate(['/compare']);
+  }
+  
   goBack(): void {
     this.router.navigateByUrl('/latest');
   }

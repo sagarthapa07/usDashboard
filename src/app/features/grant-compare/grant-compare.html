@@ -1,0 +1,139 @@
+<div class="cp">
+  <header class="cp-head">
+    <div class="cp-head-txt">
+      <h1>Compare Grants</h1>
+      <p>Compare funding opportunities side by side and find the right grant for your project.</p>
+    </div>
+
+    @if (columns().length) {
+      <span class="cp-count">{{ columns().length }} of {{ max }} grants selected</span>
+      <button type="button" class="cp-clear" (click)="clearAll()">Clear all</button>
+      <button type="button" class="cp-btn outline" (click)="exportExcel()">
+        <i class="bi bi-download"></i> Export comparison
+      </button>
+    }
+  </header>
+
+  @if (loading()) {
+    <div class="cp-empty">Loading grants...</div>
+  } @else if (!columns().length) {
+    <div class="cp-empty">
+      <p>No grants selected yet. Open a grant and choose “Add to Compare”.</p>
+      <a class="cp-btn solid" routerLink="/latest">Browse latest grants</a>
+    </div>
+  } @else {
+    @if (columns().length === 1) {
+      <p class="cp-note">Add one more grant to compare. <a routerLink="/latest">Add grant</a></p>
+    }
+
+    <div class="cp-scroll">
+      <table [style.--n]="columns().length">
+        <thead>
+          <tr>
+            <td class="cp-label cp-corner">
+              <div class="cp-sum">
+                <span class="cp-sum-icon"><i class="bi bi-columns-gap"></i></span>
+                <ul>
+                  <li>
+                    <i class="bi bi-files"></i>
+                    <span><b>{{ summary().grants }}</b> {{ summary().grants === 1 ? 'Grant' : 'Grants' }}</span>
+                  </li>
+                  <li>
+                    <i class="bi bi-geo-alt"></i>
+                    <span>
+                      <b>{{ summary().states }}</b> {{ summary().states === '1' ? 'State' : 'States' }}
+                      @if (summary().stateNames) { <small>{{ summary().stateNames }}</small> }
+                    </span>
+                  </li>
+                  <li>
+                    <i class="bi bi-tag"></i>
+                    <span><b>{{ summary().areas }}</b> {{ summary().areas === 1 ? 'Focus Area' : 'Focus Areas' }}</span>
+                  </li>
+                </ul>
+              </div>
+            </td>
+            @for (c of columns(); track c.slug) {
+              <th scope="col">
+                <div class="cp-card">
+                  <img [src]="c.image" alt="" (error)="onImgError($event)" />
+                  <div class="cp-info">
+                    <h2>{{ c.title }}</h2>
+                    <small>{{ c.donor }}</small>
+                  </div>
+                  <button type="button" class="cp-x" aria-label="Remove grant" (click)="remove(c.slug)">
+                    <i class="bi bi-x-lg"></i>
+                  </button>
+                  <button type="button" class="cp-save" [attr.aria-pressed]="c.saved"
+                    [attr.aria-label]="c.saved ? 'Remove from saved' : 'Save grant'" (click)="toggleSave(c)">
+                    <i class="bi" [class]="c.saved ? 'bi-bookmark-fill' : 'bi-bookmark'"></i>
+                  </button>
+                </div>
+              </th>
+            }
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (row of rows; track row.key) {
+            <tr>
+              <th scope="row" class="cp-label">
+                <i class="bi {{ row.icon }}"></i> <span>{{ row.label }}</span>
+              </th>
+              @for (c of columns(); track c.slug) {
+                <td>
+                  @switch (row.kind) {
+                    @case ('match') {
+                      <div class="cp-match">
+                        <b>{{ c.cells.match[0] }}</b>
+                        @if (c.percent !== null) {
+                          <div class="cp-bar"><span [style.width.%]="c.percent"></span></div>
+                        }
+                      </div>
+                    }
+                    @case ('money') { <div class="cp-pill money">{{ c.cells[row.key][0] }}</div> }
+                    @case ('date') { <div class="cp-pill date">{{ c.cells[row.key][0] }}</div> }
+                    @case ('chips') {
+                      <div class="cp-chips">
+                        @for (x of chips(c, row.key); track x) { <span>{{ x }}</span> } @empty { Not specified }
+                        @if (hiddenChips(c, row.key); as n) {
+                          <button type="button" (click)="toggleChips(row.key)">
+                            {{ expanded().has(row.key) ? 'Show less' : '+' + n + ' more' }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    @case ('list') {
+                      @if (c.cells[row.key].length) {
+                        <ul>
+                          @for (x of c.cells[row.key]; track $index) { <li>{{ x }}</li> }
+                        </ul>
+                      } @else {
+                        Check guidelines
+                      }
+                    }
+                    @default { {{ c.cells[row.key][0] }} }
+                  }
+                </td>
+              }
+            </tr>
+          }
+          <tr class="cp-actions">
+            <th class="cp-label" aria-label="Actions"></th>
+            @for (c of columns(); track c.slug) {
+              <td>
+                <button type="button" class="cp-btn solid" (click)="view(c)">
+                  View Grant Details <i class="bi bi-arrow-right"></i>
+                </button>
+                @if (c.website) {
+                  <a class="cp-btn outline" [href]="c.website" target="_blank" rel="noopener">
+                    <i class="bi bi-box-arrow-up-right"></i> Official Website
+                  </a>
+                }
+              </td>
+            }
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

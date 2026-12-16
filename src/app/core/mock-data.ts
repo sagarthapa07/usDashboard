@@ -120,6 +120,10 @@ import {
   PricingRow,
   PricingHead,
   PricingCompareText,
+  InsightTab,
+  InsightPeriod,
+  InsightSector,
+  InsightReport,
 } from '../../datatype';
 
 const toItems = (names: string[]): DropdownItem[] => names.map((n) => ({ id: n, name: n }));
@@ -657,6 +661,8 @@ export const MOCK_MAIN_MENU: MenuEntry[] = [
   // { type: 'link', label: 'My Favorites', key: 'fav', icon: 'bi-heart' },
   // { type: 'link', label: 'My Archives', key: 'arch', icon: 'bi-archive' },
   { type: 'link', label: 'Saved Searches', key: 'ss', icon: 'bi-bookmark' },
+  { type: 'link', label: 'Compare Grants', key: 'cmp', icon: 'bi-columns-gap' },
+  { type: 'link', label: 'Funding Insights', key: 'fi', icon: 'bi-bar-chart' },
   // { type: 'link', label: 'Download History', key: 'dl', icon: 'bi-download' },
   { type: 'link', label: 'My Invoices', key: 'inv', icon: 'bi-file-earmark-text' },
 
@@ -1049,6 +1055,8 @@ export const MENU_ROUTES: Record<string, string> = {
   'states-counties': '/grants/states-counties',
   'insular-areas': '/grants/insular-areas',
   map: '/grants/map',
+  cmp: '/compare',
+  fi: '/funding-insights',
 };
 
 // Topbar me dikhne wala page ka naam (URL => title)
@@ -1085,6 +1093,8 @@ export const MOCK_PAGE_TITLES: Record<string, string> = {
   '/grants/states-counties': 'Grants by States / Counties',
   '/grants/insular-areas': 'Grants by Insular Areas',
   '/grants/map': 'Grants Map',
+  '/compare': 'Compare Grants',
+  '/funding-insights': 'Funding Insights',
 };
 
 /* =====================================================
@@ -1127,6 +1137,8 @@ export const MOCK_PAGE_CRUMBS: Record<string, string[]> = {
   '/grants/insular-areas': ['Find Grants', 'Insular Areas'],
   '/grants/map': ['Find Grants', 'Grants Map'],
   '/search': ['Search Results'],
+  '/compare': ['Find Grants', 'Compare Grants'],
+  '/funding-insights': ['Insights'],
 };
 
 /* =====================================================
@@ -8229,3 +8241,58 @@ export const PRICING_ROWS: PricingRow[] = [
 
 // Limits upar (section 23) ke constants se hi aati hain
 export const PRICING_NOTE = `Sample proposal downloads: ${DOWNLOAD_MONTHLY_LIMIT} per month on monthly plans or ${DOWNLOAD_LIMIT} per year on annual plans.`;
+
+/* =====================================================
+   FUNDING INSIGHTS page ka data
+   Yahan sirf labels / settings hain. Saare numbers API se aate hain.
+   ===================================================== */
+export const FI_TABS: InsightTab[] = [
+  { key: 'overview', label: 'Overview', icon: 'bi-bar-chart' },
+  { key: 'trends', label: 'Trends', icon: 'bi-graph-up-arrow' },
+  { key: 'state', label: 'By State', icon: 'bi-geo-alt' },
+  { key: 'sector', label: 'By Sector', icon: 'bi-layers' },
+  { key: 'donor', label: 'Donor Insights', icon: 'bi-people' },
+  { key: 'reports', label: 'Download Reports', icon: 'bi-download' },
+];
+
+export const FI_PERIODS: InsightPeriod[] = [
+  { months: 3, label: 'Last 3 Months' },
+  { months: 6, label: 'Last 6 Months' },
+  { months: 12, label: 'Last 12 Months' },
+];
+
+export const FI_SECTORS: InsightSector[] = [
+  { name: 'Education', label: 'Education', color: '#4f8ef7' },
+  { name: 'Community Development', label: 'Community Development', color: '#34c27b' },
+  { name: 'Health', label: 'Healthcare', color: '#9b6bdf' },
+  { name: 'Environment', label: 'Environment', color: '#f9ab3c' },
+  { name: 'Business & Industry', label: 'Business & Industry', color: '#f76fa3' },
+  { name: 'Arts & Culture', label: 'Arts & Culture', color: '#79bdf8' },
+];
+
+export const FI_REPORTS: InsightReport[] = [
+  {
+    key: 'summary',
+    title: 'Summary Report',
+    text: 'Key numbers and how they changed from the previous period.',
+    icon: 'bi-clipboard-data',
+  },
+  {
+    key: 'trend',
+    title: 'Monthly Trend Report',
+    text: 'Grants published in each month with estimated funding.',
+    icon: 'bi-graph-up-arrow',
+  },
+  {
+    key: 'state',
+    title: 'State Report',
+    text: 'Grant opportunities in every state, ranked from high to low.',
+    icon: 'bi-geo-alt',
+  },
+  {
+    key: 'sector',
+    title: 'Sector Report',
+    text: 'Grants in each sector with their share.',
+    icon: 'bi-pie-chart',
+  },
+];

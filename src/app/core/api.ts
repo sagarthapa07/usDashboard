@@ -2,7 +2,8 @@ import { Auth } from './auth';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { NavigationEnd, Router } from '@angular/router';
-import { Observable, filter, finalize, map, of, shareReplay, tap } from 'rxjs';
+import { Observable, catchError, filter, finalize, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import { parseSavedGrants } from './bookmarks';
 import {
   AddBookmarkRequest,
   AddBookmarkResponse,
@@ -176,14 +177,44 @@ export class Api {
 
   /* ---------- BOOKMARK (Save grant) ---------- */
   addBookmark(payload: AddBookmarkRequest): Observable<AddBookmarkResponse> {
-    return this.http.post<AddBookmarkResponse>(`${environment.web}/Premium/AddBookmark`, payload);
+    return this.http.post<AddBookmarkResponse>(`${environment.web}/Bookmark/AddBookmark`, payload);
   }
 
-  removeBookmark(payload: RemoveBookmarkRequest): Observable<RemoveBookmarkResponse> {
-    return this.http.post<RemoveBookmarkResponse>(
-      `${environment.web}/Premium/RemoveBookmark`,
-      payload,
-      { withCredentials: true },
+  // Save, list aur remove teeno /Bookmark par hone chahiye.
+  // (Pehle remove /Premium par tha: "success" aata tha par grant saved hi rehti thi.)
+  removeBookmark(payload: RemoveBookmarkRequest, tries = 3): Observable<RemoveBookmarkResponse> {
+    return this.http
+      .post<RemoveBookmarkResponse>(`${environment.web}/Bookmark/RemoveBookmark`, payload)
+      .pipe(
+        switchMap((res) =>
+          res?.successCode === 1 && payload.memberId && payload.referenceId
+            ? this.confirmRemoved(payload, res, tries)
+            : of(res),
+        ),
+      );
+  }
+
+  // Server ke "success" ke baad list dobara dekho: grant sach me hati ya nahi.
+  // List me alag bookmark id mile (purani id / double entry) to usse dobara hatao.
+  private confirmRemoved(
+    payload: RemoveBookmarkRequest,
+    res: RemoveBookmarkResponse,
+    tries: number,
+  ): Observable<RemoveBookmarkResponse> {
+    return this.getBookmarks(payload.memberId).pipe(
+      map((list) => parseSavedGrants(list)?.ids.get(Number(payload.referenceId))),
+      catchError(() => of(undefined)), // list nahi mili: server ki baat maan lo
+      switchMap((bookmarkId) => {
+        if (bookmarkId === undefined) return of(res);
+        if (bookmarkId && bookmarkId !== payload.bookmarkId && tries > 1) {
+          return this.removeBookmark({ ...payload, bookmarkId }, tries - 1);
+        }
+        return of({
+          ...res,
+          successCode: 0,
+          message: 'Could not remove this grant. Please try again.',
+        });
+      }),
     );
   }
 

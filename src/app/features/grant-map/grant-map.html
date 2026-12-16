@@ -15,7 +15,7 @@
     >
       <g [attr.transform]="transform()">
         <!-- States -->
-        @for (s of states; track s.code) {
+        @for (s of states(); track s.code) {
           <path
             class="st"
             [class.sel]="selectedCode() === s.code"
@@ -36,15 +36,15 @@
 
         <!-- MODE: Pins -->
         @if (mode() === 'pins') {
-          @for (s of states; track s.code) {
+          @for (s of states(); track s.code) {
             <g class="pin" [attr.transform]="'translate(' + s.cx + ' ' + s.cy + ') scale(' + 1 / k() + ')'">
               <path d="M0 0 C-4 -9 -11 -14 -11 -23 a11 11 0 1 1 22 0 C11 -14 4 -9 0 0 Z" />
-              <text y="-19.5" text-anchor="middle">{{ s.count }}</text>
+              <text y="-19.5" text-anchor="middle">{{ text(s.count) }}</text>
             </g>
           }
         } @else {
           <!-- MODE: Short / Names -->
-          @for (s of states; track s.code) {
+          @for (s of states(); track s.code) {
             @if (showCallout(s)) {
               <!-- Chhoti state: bahar label + line -->
               <line
@@ -58,7 +58,7 @@
               <g class="lbl out" [attr.transform]="'translate(' + s.callout!.x + ' ' + s.callout!.y + ') scale(' + 1 / k() + ')'">
                 <text>
                   <tspan class="a">{{ s.code }}</tspan>
-                  <tspan class="b" dx="4">{{ s.count }}</tspan>
+                  <tspan class="b" dx="4">{{ text(s.count) }}</tspan>
                 </text>
               </g>
             } @else {
@@ -68,7 +68,7 @@
                 [attr.transform]="'translate(' + s.cx + ' ' + s.cy + ') scale(' + 1 / k() + ')'"
               >
                 <text class="a" y="-1" text-anchor="middle">{{ labelText(s) }}</text>
-                <text class="b" y="10" text-anchor="middle">{{ s.count }}</text>
+                <text class="b" y="10" text-anchor="middle">{{ text(s.count) }}</text>
               </g>
             }
           }
@@ -101,7 +101,7 @@
       @if (tip(); as t) {
         <div class="gm-tip" [style.left.px]="t.x + 14" [style.top.px]="t.y + 14">
           <b>{{ h.name }}</b>
-          <span>{{ h.count }} grants</span>
+          <span>{{ text(h.count) }} grants</span>
         </div>
       }
     }
@@ -128,14 +128,22 @@
         <p>Select a state on the map or choose from the list</p>
       }
 
+      @if (failed() && !loading()) {
+        <button type="button" class="back" (click)="reload()">
+          <i class="bi bi-arrow-clockwise"></i> Some states could not be loaded. Retry
+        </button>
+      }
+
       <div class="stats">
         <div class="stat">
-          <strong>{{ selected() ? selected()!.count : totalGrants }}</strong>
+          <strong>{{ text(placeCount()) }}</strong>
           <span>Grants</span>
         </div>
         <div class="stat">
-          <strong>{{ money(selected() ? selected()!.funding : totalFunding) }}</strong>
-          <span>Total funding</span>
+          <strong>{{
+            placeFunding() == null ? text($any(placeFunding())) : money(placeFunding()!)
+          }}</strong>
+          <span>Total funding (Est.)</span>
         </div>
       </div>
 
@@ -147,7 +155,7 @@
     </div>
 
     <ul class="gm-list">
-      @for (s of sorted; track s.code) {
+      @for (s of sorted(); track s.code) {
         <li>
           <button
             type="button"
@@ -158,7 +166,7 @@
             (click)="toggleSelect(s.code)"
           >
             <span>{{ s.name }}</span>
-            <b>{{ s.count }}</b>
+            <b>{{ text(s.count) }}</b>
           </button>
         </li>
       }

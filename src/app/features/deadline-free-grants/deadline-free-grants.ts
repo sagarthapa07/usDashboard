@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import { DropdownItem, GrantCardData } from '../../../datatype';
 import { Api } from '../../core/api';
@@ -55,7 +56,7 @@ const API_VIEW_TYPE = 'Local';
 
 @Component({
   selector: 'app-deadline-free-grants',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, CompareButton],
   templateUrl: './deadline-free-grants.html',
   styleUrl: './deadline-free-grants.scss',
 })
@@ -655,9 +656,9 @@ export class DeadlineFreeGrant implements OnInit {
     this.api
       .removeBookmark({
         bookmarkId: favoriteId,
-        referenceId: 0,
-        memberId: 0,
-        recordType: '',
+        referenceId: Number(g.id),
+        memberId: this.memberId,
+        recordType: 'Funding opportunity',
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

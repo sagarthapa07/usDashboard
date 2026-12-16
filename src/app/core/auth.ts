@@ -305,9 +305,9 @@ export class Auth {
   // Naya token lo (ek time par ek hi request)
   refresh(startToken?: string | null): Promise<string> {
     if (!this.refreshing) {
-      this.refreshing = this.refreshWithLock(startToken ?? this.common.getCookie(TOKEN_KEY)).finally(
-        () => (this.refreshing = null),
-      );
+      this.refreshing = this.refreshWithLock(
+        startToken ?? this.common.getCookie(TOKEN_KEY),
+      ).finally(() => (this.refreshing = null));
     }
     return this.refreshing;
   }
@@ -337,15 +337,21 @@ export class Auth {
         return latest;
       }
 
-      // Logout sirf tab jab server ne clearly bola ho ki session invalid hai
       const status = e?.status;
+
+      // Logout sirf tab jab server ne clearly bola ho ki session invalid hai.
+      // Network / CORS fail par nahi: navigator.onLine true hone se server reachable hona pakka nahi hota.
       const sessionInvalid =
-        status === 400 || status === 401 || status === 403 || e?.invalidSession === true;
+        status === 400 ||
+        status === 401 ||
+        status === 403 ||
+        e?.invalidSession === true;
 
       const detail = {
         httpStatus: status,
         message: e?.message,
         invalidSession: e?.invalidSession === true,
+        network: e?.network === true,
         serverResponse: e?.serverRes,
         errorName: e?.name,
       };
@@ -388,8 +394,8 @@ export class Auth {
 
       if (this.isBrowser) window.location.replace('/login');
     } finally {
-      // Browser me page redirect ho raha hai, flag true hi rehne do
-      // (warna ek saath aayi kai 401 requests se logout/debugger baar baar chalta hai)
+        // Browser me page redirect ho raha hai, flag true hi rehne do
+        // (warna ek saath aayi kai 401 requests se logout/debugger baar baar chalta hai)
       if (!this.isBrowser) this.loggingOut = false;
     }
   }
@@ -456,7 +462,9 @@ export class Auth {
     } catch (e: any) {
       const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
       this.dbg(`POST fail (${timedOut ? 'TIMEOUT' : 'NETWORK'})`, { url, error: e?.name });
-      throw new Error(timedOut ? TIMEOUT_ERROR : NETWORK_ERROR);
+      const err: any = new Error(timedOut ? TIMEOUT_ERROR : NETWORK_ERROR);
+      err.network = !timedOut; // CORS / network fail (fetch me status nahi hota)
+      throw err;
     }
 
     const data = await res.json().catch(() => null);

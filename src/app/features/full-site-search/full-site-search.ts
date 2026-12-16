@@ -13,17 +13,12 @@ import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
-import {
-  GrantCardData,
-  GrantDetailView,
-  GrantsPagingItem,
-  SortKey,
-  SortOption,
-} from '../../../datatype';
+import { GrantCardData, GrantDetailView, SortKey, SortOption } from '../../../datatype';
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
 import { Pagination } from '../../shared/pagination/pagination';
@@ -31,7 +26,7 @@ import { Buttons } from '../../shared/buttons/buttons';
 
 @Component({
   selector: 'app-full-site-search',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, CompareButton],
   templateUrl: './full-site-search.html',
   styleUrl: './full-site-search.scss',
 })
@@ -127,6 +122,7 @@ export class FullSiteSearch implements OnInit {
 
   /* =====================================================
      SEARCH API (GetUsGrantsPaging)
+     Response: { successCode: 1, item1: [...grants], item2: total }
      ===================================================== */
   loadGrants(): void {
     this.listSub?.unsubscribe();
@@ -162,7 +158,7 @@ export class FullSiteSearch implements OnInit {
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (res) => {
+        next: (res: any) => {
           if (res?.successCode !== 1) {
             this.cards = [];
             this.pagedCards = [];
@@ -173,13 +169,19 @@ export class FullSiteSearch implements OnInit {
             return;
           }
 
-          this.cards = (res.result ?? []).map((g) => {
+          // Naya response: item1 / item2 (purana result / recordCount bhi chalega)
+          const body = res?.result && !Array.isArray(res.result) ? res.result : res;
+          const list: any[] = body?.item1 ?? (Array.isArray(res?.result) ? res.result : []);
+
+          this.cards = list.map((g) => {
             const card = this.mapToCard(g);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
           this.sortCards();
-          this.totalItems = res.recordCount ?? 0;
+
+          // item2 = total records. Na mile to kam se kam is page ke count tak
+          this.totalItems = Number(body?.item2 ?? res?.recordCount) || this.cards.length;
           this.loading = false;
 
           this.selectedId = this.pagedCards[0]?.id ?? null;
@@ -204,22 +206,37 @@ export class FullSiteSearch implements OnInit {
       });
   }
 
+  // "June 18, 2026" -> "2026-06-18" (galat / "Ongoing" ho to '')
+  private toIso(v: unknown): string {
+    const d = new Date(`${String(v ?? '').trim()} 12:00:00`);
+    if (isNaN(d.getTime())) return '';
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
+  }
+
   // Search API item -> table/card ka GrantCardData
-  private mapToCard(g: GrantsPagingItem): GrantCardData {
+  // Item: grantIndex, grantTitle, postDate, deadLineDate, grantType, grantSize,
+  //       donorAgency, grantLogoImage, shortIntro, friendlyUrltext
+  private mapToCard(g: any): GrantCardData {
     const types = ['Grant', 'Program', 'Fellowship', 'Scholarship', 'Events', 'Training'];
+    const type = String(g.grantType ?? 'Grant').trim() || 'Grant';
+
     return {
-      id: g.recIndex,
-      title: (g.title ?? '').trim(),
-      donor: g.donorCountry || 'Not Available',
-      amount: 'Not Available', // search API grant size nahi deti (detail me aata hai)
-      state: g.donorCountry || '',
-      category: g.category,
-      deadline: (g.deadline ?? '').slice(0, 10),
-      posted: (g.lastUpdated ?? '').slice(0, 10),
-      type: (types.includes(g.category) ? g.category : 'Grant') as GrantCardData['type'],
-      description: (g.description ?? '').trim(),
-      image: g.image,
-      url: g.url,
+      id: g.grantIndex,
+      title: String(g.grantTitle ?? '')
+        .replace(/^"+/, '')
+        .trim(),
+      donor: String(g.donorAgency ?? '').trim() || 'Not Available',
+      amount: g.grantSize || 'Not Available',
+      state: '',
+      category: type,
+      deadline: this.toIso(g.deadLineDate),
+      posted: this.toIso(g.postDate),
+      type: (types.includes(type) ? type : 'Grant') as GrantCardData['type'],
+      description: String(g.shortIntro ?? '').trim(),
+      image: g.grantLogoImage ?? '',
+      url: g.friendlyUrltext ?? '',
       icon: 'bi-geo-alt',
       tone: 'blue',
     };

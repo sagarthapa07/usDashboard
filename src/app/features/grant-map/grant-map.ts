@@ -1,5 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { Router } from '@angular/router';
+import { ALL_STATES, StateGrants } from '../../core/state-grants';
 import { US_MAP_VIEWBOX, US_STATE_PATHS } from './us-map-data';
 
 /* ---------- Settings ---------- */
@@ -8,62 +10,6 @@ const MAP_W = 975;
 const MAP_H = 610;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
-const AVG_FUNDING = 260_000; // static: ek grant ka average (total funding dikhane ke liye)
-
-// Static grants count (baad me API se aaye to bas ye object badal do)
-const COUNTS: Record<string, number> = {
-  AL: 213,
-  AK: 117,
-  AZ: 54,
-  AR: 219,
-  CA: 183,
-  CO: 227,
-  CT: 32,
-  DE: 29,
-  DC: 38,
-  FL: 205,
-  GA: 475,
-  HI: 24,
-  ID: 188,
-  IL: 262,
-  IN: 220,
-  IA: 333,
-  KS: 335,
-  KY: 311,
-  LA: 184,
-  ME: 77,
-  MD: 42,
-  MA: 95,
-  MI: 257,
-  MN: 264,
-  MS: 250,
-  MO: 316,
-  MT: 220,
-  NE: 296,
-  NV: 52,
-  NH: 75,
-  NJ: 88,
-  NM: 126,
-  NY: 244,
-  NC: 323,
-  ND: 156,
-  OH: 287,
-  OK: 275,
-  OR: 136,
-  PA: 195,
-  RI: 41,
-  SC: 116,
-  SD: 216,
-  TN: 311,
-  TX: 766,
-  UT: 115,
-  VT: 49,
-  VA: 412,
-  WA: 126,
-  WV: 196,
-  WI: 289,
-  WY: 95,
-};
 
 // Light -> dark blue (kam grants -> zyada grants)
 const C_LOW = [226, 234, 246];
@@ -92,8 +38,7 @@ export interface MapState {
   d: string;
   cx: number;
   cy: number;
-  count: number;
-  funding: number;
+  count: number | null | undefined; // null = load nahi hua, undefined = aa raha hai
   fill: string;
   dark: boolean; // gehra color => label safed
   callout: { x: number; y: number } | null;
@@ -105,32 +50,63 @@ export interface MapState {
   templateUrl: './grant-map.html',
   styleUrl: './grant-map.scss',
 })
-export class GrantMap {
+export class GrantMap implements OnInit {
   private router = inject(Router);
+  private grants = inject(StateGrants);
+  private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   readonly viewBox = US_MAP_VIEWBOX;
 
-  /* ----- Data ----- */
-  readonly states: MapState[] = (() => {
-    const max = Math.max(...Object.values(COUNTS));
+  /* ----- Data: States page wali API se (core/state-grants.ts) ----- */
+  readonly loading = this.grants.loading;
+  readonly failed = this.grants.failed;
+
+  readonly states = computed<MapState[]>(() => {
+    const counts = this.grants.counts();
+    const known = US_STATE_PATHS.flatMap((s) => counts[s.name] ?? []);
+    const min = Math.min(...known);
+    const max = Math.max(...known);
+    const ready = known.length && !this.loading(); // aadhe data par rang baar-baar na badle
+
     return US_STATE_PATHS.map((s) => {
-      const count = COUNTS[s.code] ?? 0;
-      const t = Math.pow(count / max, 0.65);
+      const count = counts[s.name];
+      // Sabse kam wali state halki, sabse zyada wali gehri
+      const t = ready && count != null ? (count - min) / (max - min || 1) : 0;
       const rgb = C_LOW.map((lo, i) => Math.round(lo + (C_HIGH[i] - lo) * t));
       return {
         ...s,
         count,
-        funding: count * AVG_FUNDING,
         fill: `rgb(${rgb.join(',')})`,
         dark: t > 0.55,
         callout: CALLOUTS[s.code] ?? null,
       };
     });
-  })();
+  });
 
-  readonly sorted = [...this.states].sort((a, b) => b.count - a.count);
-  readonly totalGrants = this.states.reduce((s, x) => s + x.count, 0);
-  readonly totalFunding = this.states.reduce((s, x) => s + x.funding, 0);
+  readonly sorted = computed(() =>
+    [...this.states()].sort((a, b) => (b.count ?? -1) - (a.count ?? -1)),
+  );
+
+  // Panel me dikhne wali jagah: chuni hui state, warna poora US
+  private place = computed(() => this.selected()?.name ?? ALL_STATES);
+  readonly placeCount = computed(() => this.grants.counts()[this.place()]);
+  readonly placeFunding = computed(() => this.grants.funding()[this.place()]);
+
+  constructor() {
+    // Ginti aate hi us jagah ki funding bhi mangao
+    effect(() => {
+      const name = this.place();
+      if (this.placeCount() != null) untracked(() => this.grants.loadFunding(name));
+    });
+  }
+
+  ngOnInit(): void {
+    if (this.isBrowser) this.grants.load();
+  }
+
+  reload(): void {
+    this.grants.load();
+  }
 
   /* ----- Map ka view: pins / short (TX) / names (Texas) ----- */
   readonly modes: { key: MapMode; label: string }[] = [
@@ -161,16 +137,25 @@ export class GrantMap {
   tx = signal(0); // pan x
   ty = signal(0); // pan y
 
-  selected = computed(() => this.states.find((s) => s.code === this.selectedCode()) ?? null);
-  hovered = computed(() => this.states.find((s) => s.code === this.hoveredCode()) ?? null);
+  selected = computed(() => this.states().find((s) => s.code === this.selectedCode()) ?? null);
+  hovered = computed(() => this.states().find((s) => s.code === this.hoveredCode()) ?? null);
   // Jo state upar draw hogi (outline ke liye)
   active = computed(() => this.hovered() ?? this.selected());
 
   transform = computed(() => `translate(${this.tx()} ${this.ty()}) scale(${this.k()})`);
 
-  /* ----- Format helpers ----- */
+  /* ----- Format helpers: 1030000000 -> "$1.03B" ----- */
   money(n: number): string {
-    return '$' + n.toLocaleString('en-US');
+    const short = new Intl.NumberFormat('en-US', {
+      notation: 'compact',
+      maximumFractionDigits: 2,
+    });
+    return '$' + short.format(n);
+  }
+
+  // undefined = aa raha hai, null = nahi mila
+  text(n: number | null | undefined): string {
+    return n === undefined ? '…' : n === null ? '—' : n.toLocaleString('en-US');
   }
 
   /* ----- Select ----- */

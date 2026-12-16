@@ -2692,3 +2692,49 @@
       learnMore: boolean;
     };
   }
+
+  /* ===== FUNDING INSIGHTS page ===== */
+  export type InsightTabKey = 'overview' | 'trends' | 'state' | 'sector' | 'donor' | 'reports';
+
+  export interface InsightTab {
+    key: InsightTabKey;
+    label: string;
+    icon: string;
+  }
+
+  export interface InsightPeriod {
+    months: number;
+    label: string;
+  }
+
+  export interface InsightSector {
+    name: string; // API ke "issues" filter me yahi naam jata hai
+    label: string;
+    color: string;
+  }
+
+  export type InsightReportKey = 'summary' | 'trend' | 'state' | 'sector';
+
+  export interface InsightReport {
+    key: InsightReportKey;
+    title: string;
+    text: string;
+    icon: string;
+  }
+
+  // Search filter jiski ginti (item2) chahiye. Jo field na ho = wo filter nahi
+  export interface InsightQuery {
+    by: 'PD' | 'DD'; // PD = posted date, DD = deadline date
+    from: string; // "2026-12-16"
+    to: string;
+    issues?: string[];
+  }
+
+  export interface InsightGrant {
+    title: string;
+    donor: string;
+    type: string;
+    amount: string;
+    deadline: string;
+    url: string;
+  }

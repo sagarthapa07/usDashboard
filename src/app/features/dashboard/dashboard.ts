@@ -14,11 +14,13 @@ import {
 import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Observable } from 'rxjs';
+import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
-import { NotiPopupService, NotiType } from '../../core/notipopup';
-import { AddBookmarkRequest, GrantsPagingItem, RemoveBookmarkRequest } from '../../../datatype';
+import { SavedGrants, isAlreadySaved, parseSavedGrants, slugKey } from '../../core/bookmarks';
+import { Membership } from '../../core/membership';
+import { NotiPopupService } from '../../core/notipopup';
+import { GrantsPagingItem } from '../../../datatype';
 import { MENU_ROUTES } from '../../core/mock-data';
 
 interface CalCell {
@@ -50,6 +52,9 @@ const DASH_VIEW_TYPE = 'Local';
 
 const FALLBACK_IMG = 'png/grant-default.png';
 
+// Bookmark API ka recordType (grants ke liye)
+const BOOKMARK_TYPE = 'Funding opportunity';
+
 @Component({
   selector: 'app-dashboard',
   imports: [FormsModule, DatePipe, DecimalPipe],
@@ -61,9 +66,24 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   private isBrowser = isPlatformBrowser(this.platformId);
   private api = inject(Api);
   private auth = inject(Auth);
+  private memberLock = inject(Membership);
   private router = inject(Router);
   private noti = inject(NotiPopupService);
   private host = inject(ElementRef<HTMLElement>);
+
+  /* =====================================================
+    MEMBERSHIP LOCK
+    - Expired => sirf Dashboard chalega.
+    - Leftbar sab disable, grant details band, Dashboard ke click block.
+    - Sirf Manage Plan (payment) aur View Invoice chalenge.
+    ===================================================== */
+  locked = signal(this.memberLock.isLocked());
+
+  private setLock(v: boolean): void {
+    if (!this.isBrowser) return;
+    this.locked.set(v);
+    this.memberLock.setLock(v); // leftbar + route guard isi se chalte hain
+  }
 
   /* =====================================================
     ENDLESS GRANTS LIST
@@ -103,91 +123,164 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
   /* =====================================================
     SAVE / REMOVE GRANT (bookmark)
-    - Click par button turant toggle (optimistic).
-    - API fail ho to wapas purani state + error popup.
-    - Request chal rahi ho to usi grant par dobara click ignore.
+    1) Page khulte hi GetBookmarks se pata chalta hai kaun si grants pehle se saved hain.
+    2) Saved grant par click => RemoveBookmark. Nahi saved => Bookmark/AddBookmark.
+    3) Click par button turant toggle (optimistic). API fail ho to wapas purani state.
+    4) Request chal rahi ho to usi grant par dobara click ignore.
     ===================================================== */
-  favIds = signal<Set<number>>(new Set());
+  // Server ki saved list (GetBookmarks)
+  private saved = signal<SavedGrants>({ ids: new Map(), slugs: new Map() });
+
+  // Is page par save / remove kiya hua status. Server list se upar yahi chalta hai.
+  private changed = signal<Map<number, boolean>>(new Map());
+
+  // grant id -> AddBookmark se mila bookmark id (remove ke liye)
+  private bookmarkIds = new Map<number, number>();
+
+  // Template isi se puchta hai ki grant saved hai ya nahi
+  isFav(g: GrantsPagingItem): boolean {
+    const id = Number(g.recIndex);
+    const s = this.saved();
+    return this.changed().get(id) ?? (s.ids.has(id) || s.slugs.has(slugKey(g.url)));
+  }
+
+  // GetBookmarks ka jawab aa gaya ya nahi (tab tak save/remove band)
+  private bookmarksReady = signal(false);
+
   private busyIds = new Set<number>();
 
+  // GET /Bookmark/GetBookmarks?MemberId=36
+  private loadBookmarks(): void {
+    const id = this.auth.getMemberId();
+    if (!id) {
+      this.bookmarksReady.set(true);
+      return;
+    }
+
+    this.api.getBookmarks(id).subscribe({
+      next: (res: any) => {
+        const saved = parseSavedGrants(res);
+        if (saved) this.saved.set(saved);
+        else console.error('GetBookmarks: list nahi mili', res?.message);
+        this.bookmarksReady.set(true);
+      },
+      error: (err) => {
+        console.error('GetBookmarks error:', err);
+        // API fail hui to bhi user ko save karne do (saved status pata nahi chali)
+        this.bookmarksReady.set(true);
+      },
+    });
+  }
+
+  // Remove ke liye bookmark id: save ka jawab -> saved list -> grant detail
+  private findBookmarkId(g: GrantsPagingItem, memberId: number): Observable<number> {
+    const id = Number(g.recIndex);
+    const slug = slugKey(g.url);
+    const s = this.saved();
+    const known = this.bookmarkIds.get(id) || s.ids.get(id) || s.slugs.get(slug) || 0;
+    if (known || !slug) return of(known);
+
+    this.api.clearCache(); // purana detail na mile
+    return this.api
+      .getUsGrantDetail({ friendlyURL: g.url, memberId, referenceId: 0 })
+      .pipe(
+        map((res) => {
+          const r = res?.result ?? res;
+          return Number(r?.favoriteId ?? r?.bookmarkId) || 0;
+        }),
+        catchError(() => of(0)),
+      );
+  }
+
   toggleFav(g: GrantsPagingItem): void {
-    const id = g.recIndex;
+    // Expired: save/remove bhi band
+    if (this.locked()) {
+      this.showMemPopup.set(true);
+      return;
+    }
+
+    const id = Number(g.recIndex);
     if (this.busyIds.has(id)) return;
 
-    const wasSaved = this.favIds().has(id);
-    const title = this.short(this.clean(g.title));
-    const payload = this.bookmarkPayload(g);
+    // Saved status abhi load nahi hua: duplicate save na ho
+    if (!this.bookmarksReady()) {
+      this.noti.info('Please wait, checking saved status...');
+      return;
+    }
+
+    const memberId = this.auth.getMemberId();
+    if (!memberId) {
+      this.noti.error('Please log in to save grants.');
+      return;
+    }
+
+    const wasSaved = this.isFav(g);
 
     this.setFav(id, !wasSaved); // turant UI update
     this.busyIds.add(id);
 
     const req$: Observable<any> = wasSaved
-      ? this.api.removeBookmark(payload as RemoveBookmarkRequest)
-      : this.api.addBookmark(payload as AddBookmarkRequest);
+      ? this.findBookmarkId(g, memberId).pipe(
+          switchMap((bookmarkId) =>
+            this.api.removeBookmark({
+              bookmarkId,
+              referenceId: id,
+              memberId,
+              recordType: BOOKMARK_TYPE,
+            }),
+          ),
+        )
+      : this.api.addBookmark({
+          bookmarkId: 0,
+          memberId: String(memberId),
+          referenceId: id,
+          recordType: BOOKMARK_TYPE,
+        } as any);
 
     req$.subscribe({
       next: (res: any) => {
         this.busyIds.delete(id);
 
-        if (this.isFailed(res)) {
+        // Server ke paas pehle se saved hai: error nahi, button saved hi rehne do
+        if (!wasSaved && res?.successCode !== 1 && isAlreadySaved(res)) {
+          this.loadBookmarks(); // bookmark id lao, taaki remove chal sake
+          this.noti.info('Already saved');
+          return;
+        }
+
+        if (res?.successCode !== 1) {
           this.setFav(id, wasSaved); // wapas purani state
-          this.notify(
-            'error',
-            wasSaved ? 'Could not remove' : 'Could not save',
-            res?.message || 'Something went wrong. Please try again.',
-          );
+          this.noti.error(res?.message || this.favError(wasSaved));
           return;
         }
 
         if (wasSaved) {
-          this.notify('info', 'Removed', `"${title}" removed from your saved grants.`);
+          this.bookmarkIds.delete(id);
+          this.noti.success('Removed successfully');
         } else {
-          this.notify('success', 'Saved', `"${title}" added to your saved grants.`);
+          const favId = Number(res?.result?.favoriteId ?? res?.result?.bookmarkId ?? 0);
+          if (favId) this.bookmarkIds.set(id, favId);
+          else this.loadBookmarks(); // id nahi mili to list dobara lo, taaki remove chal sake
+          this.noti.success('Saved successfully');
         }
+
+        this.api.clearCache(); // details page par purana saved status na dikhe
         this.loadCounts(); // Saved grants ka count refresh
       },
       error: () => {
         this.busyIds.delete(id);
         this.setFav(id, wasSaved); // wapas purani state
-        this.notify(
-          'error',
-          wasSaved ? 'Could not remove' : 'Could not save',
-          'Network problem. Please try again.',
-        );
+        this.noti.error(this.favError(wasSaved));
       },
     });
   }
 
   private setFav(id: number, saved: boolean): void {
-    const s = new Set(this.favIds());
-    if (saved) s.add(id);
-    else s.delete(id);
-    this.favIds.set(s);
+    this.changed.update((m) => new Map(m).set(id, saved));
   }
 
-  // TODO: AddBookmarkRequest / RemoveBookmarkRequest ke fields jaise datatype.ts me hain
-  // waise yaha badal lena (abhi andaaze se).
-  private bookmarkPayload(g: GrantsPagingItem): any {
-    return {
-      memberId: this.memberId,
-      recIndex: g.recIndex,
-      recType: 'OP',
-    };
-  }
-
-  // Response me status 0 / success:false jaisa saaf fail ho tabhi error maano
-  private isFailed(res: any): boolean {
-    return res?.status === 0 || res?.successCode === 0 || res?.success === false;
-  }
-
-  // Popup dikhana (NotiPopupService ke methods: success / error / info / warning)
-  private notify(type: NotiType, title: string, message: string): void {
-    this.noti[type](title, message);
-  }
-
-  // Lamba title popup me kaat do
-  private short(t: string, max = 60): string {
-    return t.length > max ? t.slice(0, max - 1) + '…' : t;
+  private favError(removing: boolean): string {
+    return `Could not ${removing ? 'remove' : 'save'} this grant. Please try again.`;
   }
 
   /* =====================================================
@@ -338,6 +431,8 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   private setMembership(v: MembershipView | null): void {
     this.membership.set(v);
     this.membershipLoading.set(false);
+    // Membership data mila to hi lock badlo. API fail ho to purani lock state rehne do.
+    if (v) this.setLock(v.expired);
     this.maybeShowMemPopup(v);
   }
   showMemPopup = signal(false);
@@ -605,6 +700,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     this.loadMore(); // page khulte hi sirf pehla page
     this.loadMembership();
     this.loadCounts();
+    this.loadBookmarks(); // kaun si grants pehle se saved hain
   }
 
   ngAfterViewInit(): void {
@@ -857,10 +953,21 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   }
 
   view(g: GrantsPagingItem): void {
+    // Expired: grant nahi khulegi, popup dikhao
+    if (this.locked()) {
+      this.showMemPopup.set(true);
+      return;
+    }
     this.router.navigate(['/grant', g.url]);
   }
 
   go(route: string, queryParams?: Record<string, string>): void {
+    // Expired: sirf Manage Plan / Invoice jaane do, baaki sab block
+    const allowed = [this.routes.managePlan, this.routes.invoices];
+    if (this.locked() && !allowed.includes(route)) {
+      this.showMemPopup.set(true);
+      return;
+    }
     this.router
       .navigate([route], { queryParams })
       .then((ok) => {

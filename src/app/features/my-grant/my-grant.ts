@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, DestroyRef, OnInit, inject } from '@angul
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, catchError, map, of, shareReplay, switchMap, throwError } from 'rxjs';
 
 import { Api } from '../../core/api';
@@ -29,7 +30,7 @@ const IMAGE_BASE_URL: string =
 
 @Component({
   selector: 'app-my-grant',
-  imports: [FormsModule],
+  imports: [FormsModule, CompareButton],
   templateUrl: './my-grant.html',
   styleUrl: './my-grant.scss',
 })
@@ -180,7 +181,7 @@ export class MyGrant implements OnInit {
             this.failed = true;
             this.errorText = this.errorMessage(error);
           } else {
-            this.noti.show('error', 'Refresh failed', this.errorMessage(error));
+            this.noti.show('error', this.errorMessage(error), 'Refresh failed');
           }
           this.cdr.detectChanges();
           after?.(false);
@@ -266,7 +267,7 @@ export class MyGrant implements OnInit {
     if (item.urlRecordType === 'OP' && slug) {
       void this.router.navigate(['/grant', slug]);
     } else {
-      this.noti.show('info', 'Not available', `${item.recordType} cannot be opened from here yet.`);
+      this.noti.show('info', `${item.recordType} cannot be opened from here yet.`, 'Not available');
     }
   }
 
@@ -275,34 +276,35 @@ export class MyGrant implements OnInit {
   }
 
   /**
-   * The supplied documentation only covers GET bookmarks, not RemoveBookmark.
-   * Preserve the existing remove payload, then confirm via a fresh GET whether
-   * the item was actually deleted. Never show success after a failed refresh.
+   * Remove ke baad list dobara load hoti hai. Grant list se sach me hate tabhi success dikhao.
    */
   remove(item: FavoriteItem): void {
     if (this.isBusy(item)) return;
     this.busyIds.add(item.id);
 
-    const payload = {
-      bookmarkId: Number(item.id),
-      referenceId: 0,
-      memberId: 0,
-      recordType: '',
-    };
-
-    this.api.removeBookmark(payload as any)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.getNumericMemberId()
+      .pipe(
+        switchMap((memberId) =>
+          this.api.removeBookmark({
+            bookmarkId: Number(item.id),
+            referenceId: Number(item.grantId) || 0,
+            memberId,
+            recordType: item.recordType,
+          }),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (response: any) => {
           this.load(true, (refreshed) => {
             this.busyIds.delete(item.id);
             if (!refreshed) {
-              this.noti.show('error', 'Remove not confirmed', 'Could not verify the updated list.');
+              this.noti.show('error', 'Could not verify the updated list.', 'Remove not confirmed');
             } else if (!this.items.some((entry) => entry.id === item.id)) {
               this.archivedIds.delete(item.id);
-              this.noti.show('success', 'Removed', 'Grant removed from your saved list.');
+              this.noti.show('success', 'Removed successfully');
             } else {
-              this.noti.show('error', 'Remove failed', response?.message || 'The item is still saved.');
+              this.noti.show('error', response?.message || 'The item is still saved.', 'Remove failed');
             }
             this.cdr.detectChanges();
           });
@@ -311,8 +313,8 @@ export class MyGrant implements OnInit {
           this.busyIds.delete(item.id);
           this.noti.show(
             'error',
-            'Remove failed',
             error?.status ? `The server returned HTTP ${error.status}.` : 'Please try again.',
+            'Remove failed',
           );
           this.cdr.detectChanges();
         },
@@ -329,7 +331,7 @@ export class MyGrant implements OnInit {
     const memberIndex = this.auth.getMemberKey();
     const refIndex = this.common.encryptData1(item.grantId);
     if (!memberIndex || !refIndex) {
-      this.noti.show('error', 'Archive failed', 'Could not prepare the request. Please sign in again.');
+      this.noti.show('error', 'Could not prepare the request. Please sign in again.', 'Archive failed');
       return;
     }
 
@@ -354,17 +356,17 @@ export class MyGrant implements OnInit {
           else this.archivedIds.add(item.id);
           this.noti.show(
             'success',
-            wasArchived ? 'Removed from archive' : 'Archived',
             response?.message || 'Archive updated.',
+            wasArchived ? 'Removed from archive' : 'Archived',
           );
         } else {
-          this.noti.show('error', 'Archive failed', response?.message || 'Please try again.');
+          this.noti.show('error', response?.message || 'Please try again.', 'Archive failed');
         }
         this.cdr.detectChanges();
       },
       error: (error: any) => {
         this.busyIds.delete(item.id);
-        this.noti.show('error', 'Archive failed', this.errorMessage(error));
+        this.noti.show('error', this.errorMessage(error), 'Archive failed');
         this.cdr.detectChanges();
       },
     });

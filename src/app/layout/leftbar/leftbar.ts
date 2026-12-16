@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, Output, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
@@ -11,6 +11,11 @@ import {
   MOCK_PANELS,
   ROUTE_PARENTS,
 } from '../../core/mock-data';
+import { Common } from '../../core/common';
+
+// Dashboard jab membership expired detect karta hai to ye key set karta hai
+const LOCK_KEY = 'gfu_locked';
+const LOCK_EVENT = 'gfu-lock-change';
 
 @Component({
   selector: 'app-leftbar',
@@ -24,10 +29,21 @@ export class Leftbar {
   @Input() isOpen = false;
   @Output() closeMenu = new EventEmitter<void>();
 
+  private common = inject(Common);
+
   brand: BrandInfo = MOCK_BRAND;
   helpButton: HelpButtonInfo = MOCK_HELP_BUTTON;
   mainMenu: MenuEntry[] = MOCK_MAIN_MENU;
   panels: Panel[] = MOCK_PANELS;
+
+  // Membership expired => sirf Dashboard chalega
+  locked = signal(this.common.getCookie(LOCK_KEY) === true);
+
+  // Dashboard lock badalta hai to ye event aata hai
+  @HostListener('window:gfu-lock-change')
+  onLockChange(): void {
+    this.locked.set(this.common.getCookie(LOCK_KEY) === true);
+  }
 
   // Visible, but not clickable in the sidebar:
   // fav = My Favorites, arch = My Archives, dl = Download History.
@@ -37,11 +53,15 @@ export class Leftbar {
   // Resources is a drill-down menu, not a normal navigation link.
   private readonly disabledPanelIds = new Set<string>(['resources']);
 
+  // Expired => Dashboard ('dash') ke alawa sab link disabled
   isDisabledLink(key: string): boolean {
+    if (this.locked() && key !== 'dash') return true;
     return this.disabledLinkKeys.has(key);
   }
 
+  // Expired => saare drill-down panels (Grants, Resources, Alerts, Profile) disabled
   isDisabledPanel(panelId: string): boolean {
+    if (this.locked()) return true;
     return this.disabledPanelIds.has(panelId);
   }
 

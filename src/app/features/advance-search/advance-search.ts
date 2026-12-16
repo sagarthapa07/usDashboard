@@ -3,6 +3,7 @@ import { ChangeDetectorRef, Component, DestroyRef, ViewChild, inject } from '@an
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
   AdvanceSearchRequest,
@@ -92,7 +93,7 @@ interface AdvanceApiResponse {
 
 @Component({
   selector: 'app-advance-search',
-  imports: [FormsModule, NgClass, DatePipe, AdvancedFilter, Pagination],
+  imports: [FormsModule, NgClass, DatePipe, AdvancedFilter, Pagination, CompareButton],
   templateUrl: './advance-search.html',
   styleUrl: './advance-search.scss',
 })
@@ -689,9 +690,9 @@ export class AdvanceSearch {
     this.api
       .removeBookmark({
         bookmarkId: favoriteId,
-        referenceId: 0,
-        memberId: 0,
-        recordType: '',
+        referenceId: Number(g.id),
+        memberId: this.memberId,
+        recordType: 'Funding opportunity',
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

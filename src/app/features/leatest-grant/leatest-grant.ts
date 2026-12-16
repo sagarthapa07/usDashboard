@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
@@ -24,6 +25,7 @@ import {
 import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
+import { isAlreadySaved, parseSavedGrants, slugKey } from '../../core/bookmarks';
 import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
 import { NotiPopupService } from '../../core/notipopup';
 import { Table } from '../../layout/table/table';
@@ -54,9 +56,12 @@ const NEW_DAYS = 7;
 
 const FALLBACK_IMG = 'png/grant-default.png';
 
+// Bookmark API ka recordType (grants ke liye)
+const BOOKMARK_TYPE = 'Funding opportunity';
+
 @Component({
   selector: 'app-leatest-grant',
-  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker],
+  imports: [FormsModule, DatePipe, Table, Pagination, Buttons, FilterDropdown, DatePicker, CompareButton],
   templateUrl: './leatest-grant.html',
   styleUrl: './leatest-grant.scss',
 })
@@ -129,13 +134,18 @@ export class LeatestGrant implements OnInit {
   // Jin grants ki save/remove request abhi chal rahi hai (double click na ho)
   private saving = new Set<number | string>();
 
-  // grant id -> favoriteId. Remove isi se hota hai.
-  // Detail API (pehle se saved) ya AddBookmark (is session me save) dono se bharta hai.
+  // grant id -> server ka bookmark id. Remove isi se hota hai.
+  // GetBookmarks ya AddBookmark ke response se bharta hai.
   private favoriteIds = new Map<number | string, number>();
 
-  // Server se pata chali favorite state (id -> true/false).
-  // Page / filter badalne par bhi yaad rehti hai, taaki dobara API call na ho.
+  // Saved grants ka status (id -> true/false). Save/remove ke baad yahan update hota hai.
   private favKnown = new Map<number | string, boolean>();
+
+  // url slug -> bookmark id (jab saved list ka grant id match na kare)
+  private favSlugs = new Map<string, number>();
+
+  // GetBookmarks ka jawab aa gaya (ya fail hua) = saved status pata hai
+  private bookmarksReady = false;
 
   ngOnInit(): void {
     if (this.isBrowser) {
@@ -144,9 +154,12 @@ export class LeatestGrant implements OnInit {
       el.addEventListener('error', this.onImgError, true);
       this.destroyRef.onDestroy(() => el.removeEventListener('error', this.onImgError, true));
 
-      // memberId pehle resolve hoga, phir list load (taaki memberId list API ko mil sake)
+      // memberId resolve -> GetBookmarks (kaun si grants saved hain) -> phir list load
       this.resolveMemberId()
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(
+          switchMap(() => this.loadBookmarks()),
+          takeUntilDestroyed(this.destroyRef),
+        )
         .subscribe(() => this.loadGrants());
     }
   }
@@ -179,6 +192,65 @@ export class LeatestGrant implements OnInit {
       }),
       catchError(() => of(0)),
     );
+  }
+
+  /* =====================================================
+     GET BOOKMARKS (pehle se saved hai ya nahi)
+     GET /Bookmark/GetBookmarks?MemberId=36
+     ===================================================== */
+  private loadBookmarks(): Observable<void> {
+    if (!this.memberId) {
+      this.bookmarksReady = true;
+      return of(undefined);
+    }
+
+    return this.api.getBookmarks(this.memberId).pipe(
+      tap((res) => this.applyBookmarks(res)),
+      map(() => undefined),
+      catchError((err) => {
+        console.error('GetBookmarks error:', err);
+        // bookmarksReady false hi rehne do: saved status detail API ke isFavorite se aayega
+        return of(undefined);
+      }),
+    );
+  }
+
+  // GetBookmarks response -> saved ids + bookmark ids.
+  // Response ke key naam core/bookmarks.ts me hain.
+  private applyBookmarks(res: any): void {
+    // 200 aaya par API fail hai / list nahi hai: isse "kuch saved nahi" mat samjho
+    const saved = parseSavedGrants(res);
+    if (!saved) throw new Error(res?.message || 'GetBookmarks: list nahi mili');
+
+    this.favoriteIds.clear();
+    this.favKnown.clear();
+    this.favSlugs = saved.slugs;
+
+    for (const [id, bookmarkId] of saved.ids) {
+      this.favKnown.set(id, true);
+      if (bookmarkId) this.favoriteIds.set(id, bookmarkId);
+    }
+    this.cards.forEach((c) => this.linkBySlug(c));
+
+    this.bookmarksReady = true;
+  }
+
+  // Saved list me grant id na mile to url se pehchano
+  private linkBySlug(g: GrantCardData): void {
+    const bookmarkId = this.favSlugs.get(slugKey(g.url));
+    if (bookmarkId === undefined || this.favKnown.has(g.id)) return;
+    this.favKnown.set(g.id, true);
+    if (bookmarkId) this.favoriteIds.set(g.id, bookmarkId);
+  }
+
+  // Id na mile (AddBookmark ke baad) to list dobara lo, taaki remove chal sake
+  private refreshBookmarks(g: GrantCardData): void {
+    this.loadBookmarks()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.favKnown.set(g.id, g.isFav === true); // abhi save kiya hai, list me na bhi mile
+        this.cdr.markForCheck();
+      });
   }
 
   /* =====================================================
@@ -272,9 +344,10 @@ export class LeatestGrant implements OnInit {
 
           const list: any[] = res?.item1 ?? [];
 
-          // Favorite state: pehle server se jo pata chali, nahi to is session ki saved
+          // Saved state: GetBookmarks / save-remove se jo pata hai wahi
           this.cards = list.map((r) => {
             const card = this.mapCard(r);
+            this.linkBySlug(card);
             card.isFav = this.favKnown.get(card.id) ?? this.favoriteIds.has(card.id);
             return card;
           });
@@ -350,7 +423,7 @@ export class LeatestGrant implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res: any) => {
-          // Favorite state hamesha apply karo (user ne grant badal li ho tab bhi sahi rahe)
+          // Saved state hamesha apply karo (user ne grant badal li ho tab bhi sahi rahe)
           this.applyFavFromDetail(g, res);
 
           // Beech me user ne dusri grant select kar li to ye response ignore
@@ -402,20 +475,27 @@ export class LeatestGrant implements OnInit {
   }
 
   /* =====================================================
-     FAVORITE SYNC (detail API ke "isFavorite" se)
+     SAVED STATE SYNC
      ===================================================== */
-  // Save button tab tak kaam nahi karta jab tak server se state pata na ho.
-  // Logged-out user (memberId nahi) ke liye state kabhi aayegi hi nahi, to usse block nahi karte.
+  // Save button tab tak kaam nahi karta jab tak saved status pata na ho.
+  // GetBookmarks aa gaya ho to har grant ka status pata hai (list me nahi = saved nahi).
+  // Logged-out user (memberId nahi) ko block nahi karte.
   isFavKnown(g: GrantCardData): boolean {
-    return !this.memberId || this.favKnown.has(g.id);
+    return !this.memberId || this.bookmarksReady || this.favKnown.has(g.id);
   }
 
-  // Detail API response se isFavorite (+ favoriteId) card par apply karo
+  // Detail API response se saved state lena (sirf tab, jab GetBookmarks load na hua ho)
   private applyFavFromDetail(g: GrantCardData, raw: any): void {
     // Save/remove chal raha hai: optimistic UI ko mat chhedo
     if (this.saving.has(g.id)) return;
 
-    // Local state (save/remove ya pehle ka response) kisi purane response se zyada bharosemand hai.
+    // GetBookmarks se state pata hai: wahi final hai, detail ka isFavorite ignore
+    if (this.bookmarksReady) {
+      g.isFav = this.favKnown.get(g.id) ?? this.favoriteIds.has(g.id);
+      return;
+    }
+
+    // Fallback: GetBookmarks fail hua to detail ke isFavorite se
     const known = this.favKnown.get(g.id);
     if (known !== undefined) {
       g.isFav = known;
@@ -428,7 +508,6 @@ export class LeatestGrant implements OnInit {
     g.isFav = r.isFavorite;
     this.favKnown.set(g.id, r.isFavorite);
 
-    // ⚠️ favoriteId ka field naam apne real response ke hisaab se confirm karo
     const favId = Number(r.favoriteId ?? r.bookmarkId ?? 0);
     if (r.isFavorite && favId) this.favoriteIds.set(g.id, favId);
     if (!r.isFavorite) this.favoriteIds.delete(g.id);
@@ -446,7 +525,7 @@ export class LeatestGrant implements OnInit {
   private toggleBookmark(g: GrantCardData): void {
     if (this.saving.has(g.id)) return; // request chal rahi hai
 
-    // Server se state pata nahi: already-saved grant dobara save na ho jaye
+    // Saved status abhi pata nahi: already-saved grant dobara save na ho jaye
     if (!this.isFavKnown(g)) {
       this.noti.info('Please wait, checking saved status...');
       return;
@@ -471,17 +550,17 @@ export class LeatestGrant implements OnInit {
         switchMap((memberId) =>
           memberId
             ? this.api.addBookmark({
-                memberId,
                 bookmarkId: 0,
+                memberId: String(memberId),
                 referenceId: Number(g.id),
-                recordType: 'Funding opportunity',
-              })
+                recordType: BOOKMARK_TYPE,
+              } as any)
             : of(null),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: (res) => {
+        next: (res: any) => {
           this.saving.delete(g.id);
 
           // null = memberId mila hi nahi (user logged in nahi hai)
@@ -489,13 +568,18 @@ export class LeatestGrant implements OnInit {
             g.isFav = false;
             this.showToast('Please log in to save grants.', true);
           } else if (res.successCode === 1) {
-            // Success sirf successCode se maano. favoriteId optional hai:
-            // server ne save kar liya ho to UI wapas na palte.
-            const favId = res.result?.favoriteId;
+            // Success sirf successCode se maano. Bookmark id optional hai.
+            const favId = Number(res.result?.favoriteId ?? res.result?.bookmarkId ?? 0);
             if (favId) this.favoriteIds.set(g.id, favId);
+            else this.refreshBookmarks(g); // id nahi mili: list dobara lo, taaki remove chal sake
             this.favKnown.set(g.id, true);
-            this.api.clearCache(); // details page par purana isFavorite na dikhe
+            this.api.clearCache(); // details page par purana saved status na dikhe
             this.showToast(res.message || 'Saved successfully');
+          } else if (isAlreadySaved(res)) {
+            // Server ke paas pehle se saved hai: error nahi, button saved hi rehne do
+            this.favKnown.set(g.id, true);
+            this.refreshBookmarks(g);
+            this.noti.info('Already saved');
           } else {
             g.isFav = false; // server ne mana kiya to wapas
             this.showToast(res.message || 'Could not save this grant. Please try again.', true);
@@ -515,8 +599,8 @@ export class LeatestGrant implements OnInit {
   private removeGrant(g: GrantCardData): void {
     const favoriteId = this.favoriteIds.get(g.id);
     if (!favoriteId) {
-      // favoriteId pata nahi (detail response me nahi aaya), isliye remove nahi kar sakte
-      console.error('favoriteId missing for grant', g.id);
+      // Bookmark id pata nahi, isliye remove nahi kar sakte
+      console.error('bookmarkId missing for grant', g.id);
       this.showToast('Could not remove this grant. Please refresh the page and try again.', true);
       return;
     }
@@ -530,7 +614,7 @@ export class LeatestGrant implements OnInit {
         bookmarkId: favoriteId,
         referenceId: Number(g.id),
         memberId: this.memberId,
-        recordType: 'Funding opportunity',
+        recordType: BOOKMARK_TYPE,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -540,7 +624,7 @@ export class LeatestGrant implements OnInit {
           if (res?.successCode === 1) {
             this.favoriteIds.delete(g.id);
             this.favKnown.set(g.id, false);
-            this.api.clearCache(); // details page par purana isFavorite na dikhe
+            this.api.clearCache(); // details page par purana saved status na dikhe
             this.showToast(res.message || 'Removed successfully');
           } else {
             g.isFav = true; // server ne mana kiya to wapas saved

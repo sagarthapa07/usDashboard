@@ -312,6 +312,16 @@
             <i class="bi" [class.bi-bookmark]="!saved" [class.bi-bookmark-fill]="saved"></i>
             {{ saved ? 'Saved' : 'Save Grant' }}
           </button>
+
+          <button type="button" class="act" (click)="toggleCompare()">
+            <i class="bi bi-columns-gap"></i>
+            {{ compare.has(compareSlug) ? 'Remove from Compare' : 'Add to Compare' }}
+          </button>
+          @if (compare.items().length >= 2) {
+            <button type="button" class="act primary" (click)="openCompare()">
+              Compare ({{ compare.items().length }})
+            </button>
+          }
         </div>
       </section>
     </aside>

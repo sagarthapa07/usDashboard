@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { CompareButton } from '../../shared/compare-button/compare-button';
 import {
   EMPTY,
   Observable,
@@ -61,7 +62,7 @@ const FALLBACK_IMG = '/png/grant-default.png';
 
 @Component({
   selector: 'app-deadline-calendar',
-  imports: [FormsModule, DatePipe, NgTemplateOutlet, Pagination, Buttons, DatePicker],
+  imports: [FormsModule, DatePipe, NgTemplateOutlet, Pagination, Buttons, DatePicker, CompareButton],
   templateUrl: './deadline-calendar.html',
   styleUrl: './deadline-calendar.scss',
 })
@@ -659,9 +660,9 @@ export class DeadlineCalendar implements OnInit {
     this.api
       .removeBookmark({
         bookmarkId: favoriteId,
-        referenceId: 0,
-        memberId: 0,
-        recordType: '',
+        referenceId: Number(g.id),
+        memberId: this.memberId,
+        recordType: 'Funding opportunity',
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

@@ -105,20 +105,35 @@
               </div>
             </div>
 
+            <button type="button" class="b-view" (click)="viewGrant(g)">
+              View Grant <i class="bi bi-arrow-up-right"></i>
+            </button>
+
             <div class="acts">
-              <button type="button" class="b-view" (click)="viewGrant(g)">View<br />Grant</button>
-              <button type="button" class="b-remove" [disabled]="isBusy(g)" (click)="remove(g)">
-                <i class="bi bi-bookmark"></i> Remove
-              </button>
+              @if (g.urlRecordType === 'OP') {
+                <app-compare-button compact text="Compare" [url]="g.url" [title]="g.title" />
+              }
               <button
                 type="button"
-                class="b-archive"
+                class="b-act"
                 [class.on]="isArchived(g)"
                 [disabled]="isBusy(g)"
                 (click)="toggleArchive(g)"
               >
-                <i class="bi" [class.bi-archive]="!isArchived(g)" [class.bi-archive-fill]="isArchived(g)"></i>
+                <i
+                  class="bi"
+                  [class.bi-archive]="!isArchived(g)"
+                  [class.bi-archive-fill]="isArchived(g)"
+                ></i>
                 {{ isArchived(g) ? 'Archived' : 'Archive' }}
+              </button>
+              <button
+                type="button"
+                class="b-act b-remove"
+                [disabled]="isBusy(g)"
+                (click)="remove(g)"
+              >
+                <i class="bi bi-bookmark-dash"></i> Remove
               </button>
             </div>
           </article>

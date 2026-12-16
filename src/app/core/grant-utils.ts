@@ -200,3 +200,14 @@ export function mapDetail(res: any): GrantDetailView | null {
     eligibility: extractEligibility(contentHtml),
   };
 }
+
+// "$10,000 to $100,000" -> 55000 (range ka beech), "Less than $1000" -> 500,
+// "More than $1 million" -> 1000000 (kam se kam itna), "Not Available" -> 0
+export function rangeAmount(size: string): number {
+  const nums = [...size.matchAll(/([\d,.]+)\s*(million)?/gi)]
+    .map((m) => parseFloat(m[1].replace(/,/g, '')) * (m[2] ? 1_000_000 : 1))
+    .filter((n) => n > 0);
+  if (!nums.length) return 0;
+  if (nums.length > 1) return (nums[0] + nums[1]) / 2;
+  return /less/i.test(size) ? nums[0] / 2 : nums[0];
+}
