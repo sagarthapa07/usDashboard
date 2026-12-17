@@ -1,0 +1,9 @@
+{
+  "/webapi": {
+    "target": "https://webapi.grantsforus.app",
+    "changeOrigin": true,
+    "secure": true,
+    "pathRewrite": { "^/webapi": "" },
+    "cookieDomainRewrite": { "*": "" }
+  }
+}

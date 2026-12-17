@@ -1,0 +1,241 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+/* ---------- Head ---------- */
+.ca-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+
+  h2 {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--navyClr);
+  }
+
+  p {
+    margin: 3px 0 0;
+    font-size: var(--smallFont);
+    color: var(--mutedClr);
+  }
+}
+
+.ca-link {
+  flex: none;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--primaryClr);
+  font-size: var(--smallFont);
+  font-weight: 600;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* ---------- Cards ---------- */
+.ca-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(240px, 30%), 1fr));
+  gap: 14px;
+}
+
+.ca-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+  padding: 17px 17px 14px;
+  background: var(--cardBgClr);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  transition:
+    box-shadow 0.2s,
+    border-color 0.2s;
+  animation: ca-in 0.25s ease-out;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--primaryClr) 30%, var(--borderClr));
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--navyClr) 6%, transparent);
+  }
+}
+
+.ca-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.ca-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--acc);
+  font-size: 19px;
+}
+
+.ca-name {
+  flex: 1;
+  min-width: 0;
+
+  h3 {
+    font-family: var(--fontFamily);
+    font-size: var(--bodyFont);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  small {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    color: var(--mutedClr);
+  }
+}
+
+.ca-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--disabledClr);
+  font-size: 13px;
+
+  &:hover {
+    color: var(--dangerClr);
+    background: var(--dangerBgClr);
+  }
+}
+
+.ca-desc {
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--menuTextClr);
+}
+
+.ca-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-height: 25px;
+}
+
+.ca-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--primaryLightClr);
+  color: var(--primaryClr);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ca-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: var(--border);
+
+  small {
+    font-size: 11px;
+    color: var(--mutedClr);
+  }
+}
+
+.ca-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--primaryClr);
+  color: var(--whiteClr);
+  font-size: var(--smallFont);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s;
+
+  &:hover {
+    background: var(--primaryHoverClr);
+  }
+}
+
+.ca-empty {
+  padding: 30px 16px;
+  background: var(--cardBgClr);
+  border: var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--mutedClr);
+
+  b {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--navyClr);
+  }
+}
+
+@keyframes ca-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (max-width: 620px) {
+  .ca-head h2 {
+    font-size: 19px;
+  }
+
+  .ca-grid,
+  .ca-card {
+    gap: 9px;
+  }
+
+  .ca-card {
+    padding: 13px;
+  }
+
+  .ca-x {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-card {
+    animation: none;
+    transition: none;
+  }
+}

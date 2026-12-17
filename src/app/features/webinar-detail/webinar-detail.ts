@@ -7,6 +7,7 @@ import {
   OnInit,
   PLATFORM_ID,
   computed,
+  inject,
   signal,
   viewChild,
 } from '@angular/core';
@@ -27,6 +28,7 @@ import {
   WEBINAR_ROUTE_LIST,
   WEBINAR_ROUTE_VIDEOS,
 } from '../../core/mock-data';
+import { ActivityService } from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { NotiPopupService, NotiType } from '../../core/notipopup';
 
@@ -243,6 +245,8 @@ function parseWebinarText(html: string): ParsedWebinar {
   styleUrl: './webinar-detail.scss',
 })
 export class WebinarDetail implements OnInit, OnDestroy {
+  private activity = inject(ActivityService);
+
   constructor(
     private api: Api,
     private noti: NotiPopupService,
@@ -456,6 +460,12 @@ export class WebinarDetail implements OnInit, OnDestroy {
           this.loading.set(false);
 
           this.doc.title = this.cleanTitle(a.title) + ' – GrantsforUS';
+          this.activity.viewed({
+            id: String(a.id),
+            title: this.cleanTitle(a.title),
+            type: 'webinar',
+            url: `${WEBINAR_ROUTE_DETAIL}/${encodeURIComponent(slug)}`,
+          });
 
           if (this.isBrowser) {
             this.doc.defaultView?.scrollTo(0, 0);

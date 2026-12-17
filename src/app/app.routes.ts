@@ -17,6 +17,7 @@
 // import { DownloadList } from './features/download-list/download-list';
 // import { MyInvoices } from './features/my-invoices/my-invoices';
 // import { DonorSearch } from './features/donor-search/donor-search';
+import { DonorAwards } from './features/donor-awards/donor-awards';
 // import { FundingAlert } from './features/funding-alert/funding-alert';
 // import { AlertGrants } from './features/alert-grants/alert-grants';
 // import { UpdateProfile } from './features/update-profile/update-profile';
@@ -149,6 +150,7 @@ import { Pricing } from './features/pricing/pricing';
 import { PremiumFeatures } from './features/premium-features/premium-features';
 import { GrantCompare } from './features/grant-compare/grant-compare';
 import { FundingInsights } from './features/funding-insights/funding-insights';
+import { RecentlyViewed } from './features/recently-viewed/recently-viewed';
 
 export const routes: Routes = [
   { path: 'login', component: Login },
@@ -179,6 +181,7 @@ export const routes: Routes = [
       { path: 'download-list', component: DownloadList },
       { path: 'my-invoices', component: MyInvoices },
       { path: 'donor-search', component: DonorSearch },
+      { path: 'donor-awards/:donorId', component: DonorAwards },
       { path: 'funding-alerts', component: FundingAlert },
       { path: 'alert-grants', component: AlertGrants },
       { path: 'update-profile', component: UpdateProfile },
@@ -202,6 +205,7 @@ export const routes: Routes = [
       { path: 'search', component: FullSiteSearch },
       { path: 'compare', component: GrantCompare },
       { path: 'funding-insights', component: FundingInsights },
+      { path: 'recently-viewed', component: RecentlyViewed },
     ],
   },
   { path: '**', redirectTo: '' },

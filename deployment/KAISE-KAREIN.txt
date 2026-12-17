@@ -1,0 +1,56 @@
+NEWDESIGN.GRANTSFORUS.APP LIVE KARNA
+====================================
+
+Is folder me:
+  website\         website ki files
+  donor-service\   donor API + database
+
+Pehli baar me step 1 se 4. Baad me sirf website badalni ho to step 4.
+
+
+1. NODE.JS (server par)
+   https://nodejs.org se LTS version install karo (22.13 ya naya).
+
+
+2. DONOR SERVICE (server par)
+   - "donor-service" folder ko server par copy karo, jaise C:\donor-service
+     (website ke folder ke ANDAR mat rakhna)
+   - PowerShell ko "Run as administrator" kholo aur ye do line chalao:
+
+       cd C:\donor-service
+       powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+
+   - "Chal gaya: ... donors" dikhna chahiye.
+     Server restart hone par ye khud chalu ho jata hai, aur roz naya data khud laata hai.
+
+
+3. IIS KO DONOR API KA RAASTA DENA (ek hi baar)
+   - "Application Request Routing 3.0" install karo:
+       https://www.iis.net/downloads/microsoft/application-request-routing
+   - IIS Manager > upar server ka naam > Application Request Routing Cache
+       > Server Proxy Settings > "Enable proxy" tick > Apply
+
+
+4. WEBSITE
+   - "website" folder ke andar ki SAARI files IIS site ke folder me daalo (web.config bhi).
+     Purani files ka ek backup pehle rakh lo.
+
+
+5. CHECK (doosre computer ya mobile se)
+   - https://newdesign.grantsforus.app/donor-api/health
+       {"donors":...} dikhe            -> sab theek
+       website ka page dikhe           -> naya web.config nahi gaya (step 4)
+       404                             -> step 3 baaki hai
+       502                             -> donor service band hai (step 2), log: C:\donor-service\logs\service.log
+   - Login karke Donor Search aur Previous Awards kholo.
+
+
+BACKEND TEAM SE
+   core.fundsforngospremium.com par CORS me https://newdesign.grantsforus.app allow karwana hai,
+   aur us-premium.grantsforus.app par bhi. Tab tak articles, videos, ebooks, sample proposals,
+   courses, downloads, archives aur forgot password live par nahi chalenge.
+
+
+DONOR SERVICE BAAD ME
+   Band / chalu:  Task Scheduler > "GrantsforUS Donor Service" > End / Run
+   Hatana:        powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Remove

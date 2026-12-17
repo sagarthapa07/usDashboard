@@ -7,6 +7,7 @@ import {
   OnInit,
   PLATFORM_ID,
   computed,
+  inject,
   signal,
   viewChild,
 } from '@angular/core';
@@ -22,6 +23,7 @@ import {
   ARTICLE_ROUTE_LIST,
   ARTICLE_ROUTE_SEARCH,
 } from '../../core/mock-data';
+import { ActivityService, num } from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { NotiPopupService, NotiType } from '../../core/notipopup';
 
@@ -37,6 +39,9 @@ interface TocItem {
   styleUrl: './article-detail.scss',
 })
 export class ArticleDetail implements OnInit {
+  private activity = inject(ActivityService);
+  private slug = '';
+
   constructor(
     private api: Api,
     private noti: NotiPopupService,
@@ -125,6 +130,7 @@ export class ArticleDetail implements OnInit {
   /* ---------- API ---------- */
   private load(slug: string): void {
     this.loadSub?.unsubscribe(); // purani request cancel
+    this.slug = slug;
     this.loading.set(true);
     this.article.set(null);
     this.toc.set([]);
@@ -163,14 +169,40 @@ export class ArticleDetail implements OnInit {
           // Neeche ka kaam sirf browser me, page render hone ke baad
           if (this.isBrowser) {
             this.doc.defaultView?.scrollTo(0, 0);
+            this.activity.viewed({
+              id: String(a.id),
+              title: a.title,
+              type: 'article',
+              url: this.pageUrl,
+            });
+            // Pehle padh lo: onScroll() nayi jagah save kar deta hai
+            const back = this.activity.resume('article', this.route);
+            const y = back?.['slug'] === slug ? num(back['y'], 0, 1_000_000, 0) : 0;
             setTimeout(() => {
               this.buildToc();
+              this.activity.restoreScroll(y);
               this.onScroll();
             });
           }
         },
         error: () => this.fail(),
       });
+  }
+
+  private get pageUrl(): string {
+    return `${ARTICLE_ROUTE_DETAIL}/${encodeURIComponent(this.slug)}`;
+  }
+
+  // Kahan tak padha, dashboard ke "Continue Reading" ke liye
+  private savePlace(y: number): void {
+    const a = this.article();
+    if (!a) return;
+    this.activity.remember('article', {
+      url: this.pageUrl,
+      detail: a.title,
+      note: `${Math.round(this.progress())}% read`,
+      state: { slug: this.slug, y: Math.round(y) },
+    });
   }
 
   private fail(): void {
@@ -282,6 +314,7 @@ export class ArticleDetail implements OnInit {
       if (el.getBoundingClientRect().top <= 140) on = i;
     });
     this.activeIdx.set(on);
+    this.savePlace(win.scrollY);
   }
 
   goToSection(index: number, event: Event): void {

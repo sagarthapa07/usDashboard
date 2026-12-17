@@ -10,9 +10,20 @@ import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { ActivityService, num } from '../../core/activity.service';
 import { CompareService } from '../../core/compare';
 import { friendlyUrl } from '../../core/grant-utils';
-import { Observable, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import {
+  Observable,
+  auditTime,
+  catchError,
+  forkJoin,
+  fromEvent,
+  map,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import {
   AddBookmarkRequest,
   GrantDetail,
@@ -55,6 +66,7 @@ export class GrantDetails {
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private host = inject(ElementRef<HTMLElement>);
   compare = inject(CompareService);
+  private activity = inject(ActivityService);
 
   // Numeric memberId (auth se, nahi mila to cookie key decrypt karke)
   private memberId = 0;
@@ -147,6 +159,41 @@ export class GrantDetails {
         takeUntilDestroyed(),
       )
       .subscribe(() => this.load());
+
+    if (this.isBrowser) {
+      fromEvent(window, 'scroll')
+        .pipe(auditTime(200), takeUntilDestroyed())
+        .subscribe(() => this.savePlace(window.scrollY));
+    }
+  }
+
+  /* =====================================================
+     RECENTLY VIEWED + CONTINUE WHERE YOU LEFT OFF
+     ===================================================== */
+  private get pageUrl(): string {
+    return `/grant/${encodeURIComponent(this.slug)}`;
+  }
+
+  // Grant ka data aa gaya: history me daalo, aur Continue se aaye ho to purani jagah par le jao
+  private opened(): void {
+    const d = this.detail;
+    if (!d) return;
+    this.activity.viewed({ id: d.id, title: d.title, type: 'grant', url: this.pageUrl });
+
+    const back = this.activity.resume('grant', this.route);
+    const y = back?.['slug'] === this.slug ? num(back['y'], 0, 1_000_000, 0) : 0;
+    this.savePlace(y);
+    if (y) setTimeout(() => this.activity.restoreScroll(y));
+  }
+
+  private savePlace(y: number): void {
+    if (!this.detail) return;
+    this.activity.remember('grant', {
+      url: this.pageUrl,
+      detail: this.detail.title,
+      note: '',
+      state: { slug: this.slug, y: Math.round(y) },
+    });
   }
 
   /* =====================================================
@@ -201,6 +248,7 @@ export class GrantDetails {
         this.detail = null;
       }
       this.loading = false;
+      this.opened();
       this.loadAlertMatch();
       this.cdr.markForCheck();
       return;
@@ -222,6 +270,7 @@ export class GrantDetails {
             this.detail = null;
           }
           this.loading = false;
+          this.opened();
           this.loadAlertMatch();
           this.cdr.markForCheck();
         },

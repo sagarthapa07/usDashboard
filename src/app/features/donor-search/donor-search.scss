@@ -361,6 +361,67 @@
   }
 }
 
+/* Previous Awards button */
+.dn-pa {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+  padding: 7px 13px;
+  border: 1.5px solid var(--primaryClr);
+  border-radius: var(--radiusSm);
+  color: var(--primaryClr);
+  font: 600 12.5px var(--fontFamily);
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+
+  &:hover {
+    background: var(--primaryClr);
+    color: var(--whiteClr);
+  }
+}
+
+.dn-u .na {
+  color: var(--mutedClr);
+}
+
+/* Loading */
+.dn-l.busy .dn-c:not(.dn-sk) {
+  opacity: 0.55;
+}
+
+.dn-sk {
+  pointer-events: none;
+
+  i {
+    display: block;
+    height: 13px;
+    margin: 6px 0 12px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--bgClr) 25%, var(--borderClr) 50%, var(--bgClr) 75%) 0 / 200% 100%;
+    animation: dn-sk 1.2s linear infinite;
+  }
+
+  .av {
+    width: 50px;
+    height: 50px;
+    margin: 0;
+    border-radius: 14px;
+  }
+
+  .s {
+    width: 55%;
+  }
+}
+
+@keyframes dn-sk {
+  to {
+    background-position: -200% 0;
+  }
+}
+
 /* Heart (save) button */
 .dn-h {
   position: absolute;
@@ -515,7 +576,7 @@
   }
 
   input {
-    width: 70px;
+    width: 92px; // "1 / 200" poora dikhe
     height: 36px;
     margin-left: 6px;
     padding: 0 8px;
@@ -624,6 +685,63 @@
   }
 }
 
+.dn-ms {
+  margin: 14px 0 0;
+  color: var(--menuTextClr);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.dn-bx span,
+div.dn-bx {
+  color: var(--menuTextClr);
+  font-size: 13.5px;
+}
+
+.dn-fx {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin-bottom: 0;
+
+  dt {
+    color: var(--mutedClr);
+    font-size: var(--smallFont);
+    font-weight: 400;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    color: var(--textClr);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+}
+
+.dn-ap {
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0 0 10px;
+
+    &:last-child {
+      margin: 0;
+    }
+  }
+
+  b {
+    display: block;
+    color: var(--mutedClr);
+    font-size: var(--smallFont);
+    font-weight: 400;
+  }
+}
+
+.dn-mo {
+  color: var(--mutedClr);
+  font-size: var(--smallFont);
+}
+
 .dn-ac2 {
   display: flex;
   flex-wrap: wrap;
@@ -649,6 +767,17 @@
 
   &:hover {
     background: var(--primaryHoverClr);
+    color: var(--whiteClr);
+  }
+
+  &.out {
+    border: 1.5px solid var(--primaryClr);
+    background: none;
+    color: var(--primaryClr);
+
+    &:hover {
+      background: var(--primaryLightClr);
+    }
   }
 }
 
@@ -661,7 +790,8 @@
 .dn-sim {
   display: grid;
 
-  button {
+  button,
+  a {
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -762,5 +892,9 @@
   .dn-dr,
   .dn-ov {
     transition: none;
+  }
+
+  .dn-sk i {
+    animation: none;
   }
 }

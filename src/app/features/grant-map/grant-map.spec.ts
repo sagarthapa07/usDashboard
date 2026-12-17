@@ -2,6 +2,8 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 
+import { provideRouter } from '@angular/router';
+import { ActivityService } from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { GrantMap } from './grant-map';
@@ -28,6 +30,8 @@ describe('GrantMap', () => {
         provideZonelessChangeDetection(),
         { provide: Api, useValue: api },
         { provide: Auth, useValue: { getMemberId: () => 1, getMemberKey: () => '1' } },
+        provideRouter([]),
+        { provide: ActivityService, useValue: { resume: () => null, remember: () => {}, forget: () => {} } },
       ],
     }).compileComponents();
 

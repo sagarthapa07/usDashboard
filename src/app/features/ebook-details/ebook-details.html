@@ -84,7 +84,13 @@
     <section #viewerEl class="rd-card rd-view">
       <h2>{{ text.previewTitle }}</h2>
       <p class="sub">{{ text.previewSub }}</p>
-      <app-pdf-viewer [src]="pdfUrl()" [fileName]="fileName()" height="85vh"></app-pdf-viewer>
+      <app-pdf-viewer
+        [src]="pdfUrl()"
+        [fileName]="fileName()"
+        [startPage]="startPage"
+        (pageChange)="savePage($event)"
+        height="85vh"
+      ></app-pdf-viewer>
     </section>
   } @else {
     <div class="rd-card rd-nf">

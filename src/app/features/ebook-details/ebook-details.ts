@@ -1,4 +1,14 @@
-import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -10,10 +20,12 @@ import {
   EB_DEFAULT_ICON,
   EB_DETAIL_TEXT,
   EB_PAGE_TEXT,
+  EB_ROUTE_DETAIL,
   EB_ROUTE_LIST,
   SP_TAG_COLORS,
   getEbook,
 } from '../../core/mock-data';
+import { ActivityService, whole } from '../../core/activity.service';
 import { PdfViewer } from '../../shared/pdf-viewer/pdf-viewer';
 
 @Component({
@@ -26,6 +38,7 @@ import { PdfViewer } from '../../shared/pdf-viewer/pdf-viewer';
 export class EbookDetail {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private activity = inject(ActivityService);
 
   @ViewChild('viewerEl') viewerEl?: ElementRef<HTMLElement>;
 
@@ -44,6 +57,45 @@ export class EbookDetail {
     return `${t.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.pdf`;
   });
 
+  /* ---------- Recently viewed + Continue Reading ---------- */
+  // PDF isi page se khulegi ("Continue Reading" se aaye ho to pichla page, warna 1)
+  readonly startPage = this.lastPage();
+
+  constructor() {
+    let page = this.startPage;
+    effect(() => {
+      const b = this.ebook();
+      if (!b) return;
+      untracked(() => {
+        this.activity.viewed({ id: String(b.id), title: b.title, type: 'ebook', url: this.pageUrl });
+        this.savePage(page);
+        page = 1; // isi component me doosri ebook khule to shuru se
+      });
+    });
+
+    if (this.startPage > 1) afterNextRender(() => this.readOnline('instant')); // smooth scroll page load par ruk jata hai
+  }
+
+  private lastPage(): number {
+    const back = this.activity.resume('ebook', this.route);
+    return back && back['id'] === this.id() ? whole(back['page'], 1) : 1;
+  }
+
+  private get pageUrl(): string {
+    return `${EB_ROUTE_DETAIL}/${this.id()}`;
+  }
+
+  savePage(page: number): void {
+    const b = this.ebook();
+    if (!b) return;
+    this.activity.remember('ebook', {
+      url: this.pageUrl,
+      detail: b.title,
+      note: `Page ${page}`,
+      state: { id: this.id(), page },
+    });
+  }
+
   isFav = signal(false);
   toast = signal('');
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -61,8 +113,8 @@ export class EbookDetail {
     this.router.navigate([EB_ROUTE_LIST]);
   }
 
-  readOnline(): void {
-    this.viewerEl?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  readOnline(behavior: ScrollBehavior = 'smooth'): void {
+    this.viewerEl?.nativeElement.scrollIntoView({ behavior, block: 'start' });
   }
 
   toggleFav(): void {

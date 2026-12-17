@@ -127,7 +127,7 @@
     </div>
 
     <!-- Need help stays at bottom -->
-    <a href="#" class="item help-btn" (click)="$event.preventDefault()">
+    <a [href]="helpButton.url" target="_blank" rel="noopener noreferrer" class="item help-btn">
       <i class="bi {{ helpButton.icon }} ico"></i>{{ helpButton.label }}
     </a>
   </div>

@@ -11,6 +11,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -69,6 +70,8 @@ export class PdfViewer implements AfterViewInit, OnDestroy {
   height = input('85vh');
   allowDownload = input(true); // false = download button hat jata hai
   allowPrint = input(true); // false = print button hat jata hai
+  startPage = input(1); // PDF is page se khulegi
+  pageChange = output<number>(); // user doosre page par gaya
 
   readonly text = PDF_VIEWER_TEXT;
 
@@ -168,7 +171,10 @@ export class PdfViewer implements AfterViewInit, OnDestroy {
     // Page badalne par sidebar me thumbnail highlight hota hai
     effect(() => {
       const c = this.current();
-      untracked(() => this.markThumb(c));
+      untracked(() => {
+        this.markThumb(c);
+        if (this.doc && !this.loading()) this.pageChange.emit(c);
+      });
     });
   }
 
@@ -256,6 +262,7 @@ export class PdfViewer implements AfterViewInit, OnDestroy {
       this.buildPages();
       this.buildThumbs();
       this.loadOutline(doc);
+      if (this.startPage() > 1) this.goTo(this.startPage(), false);
       this.loading.set(false);
     } catch {
       if (id !== this.loadId) return;

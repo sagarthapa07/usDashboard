@@ -28,7 +28,7 @@
     minmax(260px, 1.6fr)
     repeat(var(--cols), minmax(0, 1fr))
     minmax(240px, 1.4fr);
-  gap: 32px clamp(24px, 3vw, 56px);
+  gap: 32px clamp(24px, 2.4vw, 56px);
   width: 100%;
   padding: 44px var(--ftPad) 36px;
 }

@@ -11,7 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { CompareButton } from '../../shared/compare-button/compare-button';
 import {
   EMPTY,
@@ -36,8 +36,10 @@ import {
   Urgency,
   ViewMode,
 } from '../../../datatype';
+import { ActivityService, isoDate, num, oneOf, whole } from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
+import { MENU_ROUTES } from '../../core/mock-data';
 import {
   daysBetween,
   fmt,
@@ -77,6 +79,8 @@ export class DeadlineCalendar implements OnInit {
 
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private destroyRef = inject(DestroyRef);
+  private activity = inject(ActivityService);
+  private route = inject(ActivatedRoute);
 
   // TODO: user ka IP kahin se lena (production se pehle zaroor badlo)
   private readonly userIp = '115.247.76.82';
@@ -191,7 +195,56 @@ export class DeadlineCalendar implements OnInit {
   // Grid ki favorite-sync calls (cancel karne ke liye)
   private syncSub?: Subscription;
 
+  /* =====================================================
+     CONTINUE WHERE YOU LEFT OFF
+     ===================================================== */
+  // Dashboard ke "Continue Browsing" se aaye ho to pichli state wapas lagao
+  private restore(): void {
+    const s = this.activity.resume('calendar', this.route);
+    if (!s) return this.openUrlDate();
+    const date = isoDate(s['date']) || this.today;
+    this.selectedDate = date;
+    this.draft = { date };
+    this.applied = { date };
+    this.viewYear = num(s['year'], 1900, 2200, parse(date).getFullYear());
+    this.viewMonth = num(s['month'], 0, 11, parse(date).getMonth());
+    this.viewMode = oneOf(s['view'], ['list', 'grid', 'calendar'], 'list');
+    this.sortKey = oneOf(s['sortKey'], ['newest', 'funding', 'title'], 'newest');
+    this.pageSize = whole(s['pageSize'], this.PAGE_SIZE[this.viewMode], 100);
+    this.currentPage = whole(s['page'], 1);
+  }
+
+  // Dashboard ke calendar se aaye ho (?date=2027-01-20) to wahi din kholo
+  private openUrlDate(): void {
+    const date = isoDate(this.route.snapshot.queryParamMap.get('date'));
+    if (!date) return;
+    this.selectedDate = date;
+    this.draft = { date };
+    this.applied = { date };
+    this.viewYear = parse(date).getFullYear();
+    this.viewMonth = parse(date).getMonth();
+  }
+
+  private remember(): void {
+    const view = this.views.find((v) => v.key === this.viewMode)?.label;
+    this.activity.remember('calendar', {
+      url: MENU_ROUTES['cal'],
+      detail: `${this.monthLabel} · ${view} view`,
+      note: parse(this.selectedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      state: {
+        date: this.selectedDate,
+        year: this.viewYear,
+        month: this.viewMonth,
+        view: this.viewMode,
+        sortKey: this.sortKey,
+        page: this.currentPage,
+        pageSize: this.pageSize,
+      },
+    });
+  }
+
   ngOnInit(): void {
+    this.restore();
     this.buildCalendar();
 
     if (this.isBrowser) {
@@ -843,6 +896,7 @@ export class DeadlineCalendar implements OnInit {
     this.viewYear = d.getFullYear();
     this.viewMonth = d.getMonth();
     this.buildCalendar();
+    this.remember();
   }
 
   goToday(): void {
@@ -872,6 +926,7 @@ export class DeadlineCalendar implements OnInit {
 
     this.currentPage = 1;
     this.loadGrants();
+    this.remember();
   }
 
   /* =====================================================
@@ -919,8 +974,10 @@ export class DeadlineCalendar implements OnInit {
       this.pageSize = size;
       this.currentPage = 1;
       this.loadGrants(); // load hone ke baad detail / favorite sync apne aap hota hai
+      this.remember();
       return;
     }
+    this.remember();
 
     if (v === 'grid') {
       // Grid me heart ki sahi state chahiye
@@ -938,6 +995,7 @@ export class DeadlineCalendar implements OnInit {
 
   onReset(): void {
     this.pickDate(todayStr());
+    this.activity.forget('calendar');
   }
 
   onAdvanced(): void {
@@ -947,6 +1005,7 @@ export class DeadlineCalendar implements OnInit {
   onSort(v: CalSortKey): void {
     this.sortKey = v;
     this.sortCards();
+    this.remember();
   }
 
   // List / Calendar view: row click
@@ -965,12 +1024,14 @@ export class DeadlineCalendar implements OnInit {
   onPageChange(page: number): void {
     this.currentPage = page;
     this.loadGrants();
+    this.remember();
   }
 
   onPageSizeChange(size: number): void {
     this.pageSize = size;
     this.currentPage = 1;
     this.loadGrants();
+    this.remember();
   }
 
   imageSrc(g: GrantCardData): string {

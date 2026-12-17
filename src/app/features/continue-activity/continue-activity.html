@@ -1,0 +1,63 @@
+<section aria-labelledby="ca-title">
+  <header class="ca-head">
+    <div>
+      <h2 id="ca-title">Continue Where You Left Off</h2>
+      <p>Pick up your most recent work without starting over.</p>
+    </div>
+    @if (total() > limit()) {
+      <button type="button" class="ca-link" (click)="showAll.set(!showAll())">
+        {{ showAll() ? 'Show less' : 'Show all (' + total() + ')' }}
+        <i class="bi" [class.bi-arrow-up]="showAll()" [class.bi-arrow-right]="!showAll()"></i>
+      </button>
+    }
+  </header>
+
+  @if (cards().length) {
+    <div class="ca-grid">
+      @for (w of cards(); track w.work.page) {
+        <article
+          class="ca-card"
+          [style.--acc]="'var(--acc-' + w.info.color + ')'"
+          [style.--tint]="'var(--tint-' + w.info.color + ')'"
+        >
+          <div class="ca-top">
+            <span class="ca-tile"><i class="bi {{ w.info.icon }}" aria-hidden="true"></i></span>
+            <div class="ca-name">
+              <h3>{{ w.info.label }}</h3>
+              <small>{{ timeAgo(w.work.savedAt) }}</small>
+            </div>
+            <button
+              type="button"
+              class="ca-x"
+              title="Dismiss"
+              [attr.aria-label]="'Dismiss ' + w.info.label"
+              (click)="remove(w.work)"
+            >
+              <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <p class="ca-desc" [title]="w.line">{{ w.line }}</p>
+
+          <div class="ca-chips">
+            @for (c of w.chips; track $index) {
+              <span class="ca-chip" [title]="c">{{ c }}</span>
+            }
+          </div>
+
+          <div class="ca-foot">
+            <small>Saved progress</small>
+            <button type="button" class="ca-btn" (click)="resume(w.work)">
+              {{ w.info.action }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </button>
+          </div>
+        </article>
+      }
+    </div>
+  } @else {
+    <div class="ca-empty">
+      <b>No activity to resume</b>
+      Recent searches and reading progress will appear here.
+    </div>
+  }
+</section>

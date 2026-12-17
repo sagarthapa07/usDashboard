@@ -1,6 +1,8 @@
 import { Component, OnInit, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { ActivityService, num, oneOf } from '../../core/activity.service';
+import { MENU_ROUTES } from '../../core/mock-data';
 import { ALL_STATES, StateGrants } from '../../core/state-grants';
 import { US_MAP_VIEWBOX, US_STATE_PATHS } from './us-map-data';
 
@@ -53,6 +55,8 @@ export interface MapState {
 export class GrantMap implements OnInit {
   private router = inject(Router);
   private grants = inject(StateGrants);
+  private activity = inject(ActivityService);
+  private route = inject(ActivatedRoute);
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   readonly viewBox = US_MAP_VIEWBOX;
@@ -97,6 +101,52 @@ export class GrantMap implements OnInit {
     effect(() => {
       const name = this.place();
       if (this.placeCount() != null) untracked(() => this.grants.loadFunding(name));
+    });
+
+    this.restore();
+
+    // State, zoom ya view badalte hi yaad rakho (page khulne wali pehli baar chhodkar)
+    let first = true;
+    effect(() => {
+      const state = {
+        code: this.selectedCode(),
+        mode: this.mode(),
+        k: this.k(),
+        tx: this.tx(),
+        ty: this.ty(),
+      };
+      if (first) {
+        first = false;
+        return;
+      }
+      untracked(() => this.remember(state));
+    });
+  }
+
+  /* ----- Continue where you left off ----- */
+  private restore(): void {
+    const s = this.activity.resume('map', this.route);
+    if (!s) return;
+    const code = s['code'];
+    if (US_STATE_PATHS.some((p) => p.code === code)) this.selectedCode.set(code as string);
+    this.mode.set(oneOf(s['mode'], ['pins', 'short', 'names'], 'pins'));
+    this.k.set(num(s['k'], ZOOM_MIN, ZOOM_MAX, ZOOM_MIN));
+    this.tx.set(num(s['tx'], -MAP_W * ZOOM_MAX, 0, 0));
+    this.ty.set(num(s['ty'], -MAP_H * ZOOM_MAX, 0, 0));
+    this.clampPan();
+  }
+
+  private remember(state: { code: string | null; mode: MapMode; k: number }): void {
+    if (!state.code && state.mode === 'pins' && state.k === 1) {
+      this.activity.forget('map'); // sab wapas default: continue karne ko kuch nahi
+      return;
+    }
+    const view = this.modes.find((m) => m.key === state.mode)?.label;
+    this.activity.remember('map', {
+      url: MENU_ROUTES['map'],
+      detail: this.selected()?.name ?? 'All states',
+      note: `${view} view · ${Math.round(state.k * 100)}% zoom`,
+      state,
     });
   }
 

@@ -124,6 +124,7 @@
   }
 
   export interface HelpButtonInfo {
+    url: string; // naye tab me khulta hai
     label: string;
     icon: string;
   }
@@ -463,14 +464,200 @@
   }
 
   /* ===== DONOR SEARCH ===== */
+  // Data "backend/donor-service" se (IRS, USAspending, NIH). null = official record me nahi hai
   export interface DonorItem {
+    id: string; // "ein-562618866" | "agency-417" | "nih-nci"
+    kind: 'Private Foundation' | 'Federal Agency' | 'NIH Institute';
+    name: string;
+    ein: string | null;
+    agencyCode: string | null;
+    abbreviation: string | null;
+    parent: string | null; // agency kis department ki hai
+    city: string | null;
+    state: string | null;
+    website: string | null;
+    mission: string | null;
+    assets: number | null;
+    assetsYear: number | null;
+    areas: string[]; // funding interests
+    latestDate: string | null; // sabse nayi filing / award, YYYY-MM-DD
+    amountType: DonorAmountType;
+    awards: number;
+    total: number;
+    firstYear: number;
+    lastYear: number;
+    acceptsApplications: boolean | null;
+    applicationInfo: string | null;
+    applicationDeadline: string | null;
+    applicationLimits: string | null;
+    hasOpportunities: boolean;
+  }
+
+  // Chaaron rakam alag cheezein hain, kabhi ek saath nahi jodte
+  export type DonorAmountType = 'paid' | 'approved_future' | 'obligated' | 'awarded';
+
+  export interface DonorQuery {
+    q: string;
+    states: string[];
+    focus: string[];
+    areas: string[];
+    ids: string[] | null; // "Saved only" ke liye
+    sort: DonorSortKey;
+    page: number;
+    pageSize: number;
+  }
+
+  export interface DonorPage {
+    total: number;
+    items: DonorItem[];
+  }
+
+  export interface DonorFacets {
+    states: string[];
+    focus: string[];
+    areas: string[];
+    updated: string | null;
+  }
+
+  export interface DonorDetail extends DonorItem {
+    similar: Pick<DonorItem, 'id' | 'name' | 'kind' | 'city' | 'state'>[];
+    types: { type: DonorAmountType; firstYear: number; lastYear: number; awards: number }[];
+    filings: {
+      objectId: string;
+      year: number;
+      submitted: string | null;
+      reported: number | null; // IRS form par likha total
+      itemized: number; // humara jod
+      unitemized: number; // "See attached" wali rakam
+    }[];
+  }
+
+  export interface DonorOpportunities {
+    total: number;
+    items: {
+      number: string;
+      title: string;
+      status: string;
+      posted: string | null;
+      closes: string | null;
+      url: string;
+    }[];
+  }
+
+  /* ===== DONOR AWARD HISTORY ===== */
+  export interface AwardSlice {
+    awards: number;
+    total: number;
+  }
+
+  export interface AwardEdge {
+    amount: number;
+    year: number;
+    name: string;
+    recipientId: number;
+    kind: 'org' | 'individual';
+  }
+
+  export interface DonorAnalytics extends AwardSlice {
+    type: DonorAmountType;
+    from: number;
+    to: number;
+    outlays: number | null;
+    average: number | null;
+    median: number | null;
+    recipients: number;
+    individuals: number;
+    largest: AwardEdge | null;
+    smallest: AwardEdge | null;
+    firstTime: number;
+    repeat: number;
+    years: (AwardSlice & { year: number })[];
+    states: (AwardSlice & { state: string })[]; // 'OUTSIDE' = US ke bahar ya pata nahi
+    categories: (AwardSlice & { category: string })[]; // 'NONE' = category pata nahi
+    unitemized: number;
+  }
+
+  export type AwardSortKey = 'name' | 'state' | 'year' | 'amount' | 'category';
+
+  export interface AwardQuery {
+    type: DonorAmountType;
+    from: number;
+    to: number;
+    q: string;
+    year: string;
+    state: string;
+    category: string;
+    min: string;
+    max: string;
+    sort: AwardSortKey;
+    dir: 'asc' | 'desc';
+    page: number;
+    pageSize: number;
+  }
+
+  export interface DonorAward {
+    id: number;
+    recipientId: number;
+    name: string;
+    kind: 'org' | 'individual';
+    city: string | null;
+    state: string | null;
+    country: string | null;
+    ein: string | null;
+    uei: string | null;
+    type: DonorAmountType;
+    amount: number;
+    outlays: number | null;
+    year: number;
+    awardDate: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    title: string | null;
+    purpose: string | null;
+    category: string | null;
+    categorySource: 'NTEE' | 'purpose' | 'program' | 'mechanism' | null;
+    officialId: string;
+    source: string;
+    sourceUrl: string; // "/filings/..." ho to donor API ke aage lagta hai
+  }
+
+  export interface DonorAwardPage {
+    total: number;
+    amount: number;
+    items: DonorAward[];
+  }
+
+  // Official API se live jaankari
+  export interface DonorAwardDetail extends DonorAward {
+    official: { text: string | null; facts: [string, string | number, 'money'?][] } | null;
+    filing: {
+      submitted: string | null;
+      reported: number | null;
+      itemized: number;
+      unitemized: number;
+    } | null;
+  }
+
+  export interface DonorRecipient {
     id: number;
     name: string;
-    country: string; // donor ka country
-    focus: string; // focus country ('Global' bhi ho sakta hai)
-    areas: string[]; // area of interest ke naam
-    posted: string; // YYYY-MM-DD
-    url: string;
+    kind: 'org' | 'individual';
+    city: string | null;
+    state: string | null;
+    country: string | null;
+    ein: string | null;
+    uei: string | null;
+    totals: (AwardSlice & { type: DonorAmountType; firstYear: number; lastYear: number })[];
+    awards: DonorAward[];
+    others: (AwardSlice & {
+      id: string;
+      name: string;
+      kind: string;
+      type: DonorAmountType;
+      firstYear: number;
+      lastYear: number;
+      exact: boolean; // true = UEI / EIN se mila, false = naam aur state se
+    })[];
   }
 
   export type DonorSortKey = 'newest' | 'az' | 'za' | 'country';
@@ -2737,4 +2924,53 @@
     amount: string;
     deadline: string;
     url: string;
+  }
+
+  /* ===== RECENTLY VIEWED + CONTINUE WHERE YOU LEFT OFF ===== */
+  export type RecentType = 'grant' | 'donor' | 'article' | 'ebook' | 'proposal' | 'webinar';
+
+  export interface RecentItem {
+    id: string;
+    title: string;
+    type: RecentType;
+    url: string; // apni website ka path: "/grant/abc"
+    viewedAt: number; // Date.now()
+  }
+
+  export interface RecentTypeInfo {
+    label: string;
+    icon: string;
+    color: string; // styles.scss ka --acc-<color> aur --tint-<color>
+  }
+
+  export type WorkPage =
+    | 'search'
+    | 'latest'
+    | 'states'
+    | 'map'
+    | 'calendar'
+    | 'donors'
+    | 'grant'
+    | 'article'
+    | 'ebook';
+
+  // Page ki aakhri state. "state" ka shape har page ka apna hai.
+  export interface WorkState {
+    url: string;
+    detail: string; // card ki line: "Texas +2" ya article ka naam
+    note: string; // chhota note: "Page 3", "62% read"
+    savedAt: number;
+    state: object;
+  }
+
+  export interface WorkCard extends WorkState {
+    page: WorkPage;
+  }
+
+  export interface WorkPageInfo {
+    label: string;
+    icon: string;
+    action: 'Resume Search' | 'Continue Browsing' | 'Continue Reading';
+    color: string; // styles.scss ka --acc-<color> aur --tint-<color>
+    desc?: string; // card ki line. Na ho to record ka naam dikhta hai (grant, article, ebook)
   }

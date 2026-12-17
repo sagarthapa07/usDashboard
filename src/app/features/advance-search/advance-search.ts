@@ -1,8 +1,15 @@
 import { DatePipe, NgClass } from '@angular/common';
-import { ChangeDetectorRef, Component, DestroyRef, ViewChild, inject } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  ViewChild,
+  afterNextRender,
+  inject,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { CompareButton } from '../../shared/compare-button/compare-button';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
@@ -21,7 +28,18 @@ import {
   ADV_PAGE_SIZE,
   ADV_SORT_OPTIONS,
   ADV_TYPE_CHIPS,
+  MENU_ROUTES,
 } from '../../core/mock-data';
+import {
+  ActivityService,
+  dropdownItems,
+  ids,
+  isoDate,
+  oneOf,
+  text,
+  texts,
+  whole,
+} from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { friendlyUrl } from '../../core/grant-utils';
@@ -106,6 +124,8 @@ export class AdvanceSearch {
   private cdr = inject(ChangeDetectorRef);
   private router = inject(Router);
   private destroyRef = inject(DestroyRef);
+  private activity = inject(ActivityService);
+  private route = inject(ActivatedRoute);
 
   typeChips = ADV_TYPE_CHIPS;
   heading = ADV_PAGE;
@@ -140,6 +160,7 @@ export class AdvanceSearch {
 
   // "Posted in last N days" option on hai ya nahi (closing option ke saath ek hi time par ek chalta hai)
   postedRecent = false;
+  private appliedPosted = false; // jo search me sach me laga hai
 
   // Grant type ka draft selection: upar ke chips aur filter dono isi se sync hain.
   // Khaali [] = "All Types" (koi type filter nahi)
@@ -174,8 +195,106 @@ export class AdvanceSearch {
   private favKnown = new Map<string, boolean>();
 
   constructor() {
+    this.restore();
     this.loadDropdowns();
     this.fetch();
+  }
+
+  /* ---------- CONTINUE WHERE YOU LEFT OFF ---------- */
+  // Dashboard ke "Resume Search" se aaye ho to pichli search wapas lagao
+  private restore(): void {
+    const s = this.activity.resume('search', this.route) as any;
+    if (!s) return;
+
+    const f = s.filters ?? {};
+    this.search = {
+      keyword: text(s.search?.keyword),
+      type: 'all',
+      closingSoon: s.search?.closingSoon === true,
+      includeExpired: s.search?.includeExpired === true,
+      ongoingGrants: s.search?.ongoingGrants === true,
+    };
+    this.postedRecent = s.postedRecent === true;
+    this.filters = this.freshDates(
+      {
+        dateBy: oneOf(f.dateBy, ['post', 'deadline'], 'post'),
+        from: isoDate(f.from),
+        to: isoDate(f.to),
+        states: ids(f.states),
+        areas: ids(f.areas),
+        grantSizes: texts(f.grantSizes),
+        grantTypes: texts(f.grantTypes),
+        donors: ids(f.donors),
+      },
+      this.search.closingSoon,
+      this.postedRecent,
+    );
+    // Filter me id hoti hai, API ko naam chahiye. Dropdown APIs aane se pehle hi search chalti hai,
+    // isliye chune hue naam saved state se
+    this.states = dropdownItems(s.states);
+    this.areas = dropdownItems(s.areas);
+    this.donors = dropdownItems(s.donors);
+    this.applied = { ...this.search };
+    this.appliedPosted = this.postedRecent;
+    this.onTypesChange(this.filters.grantTypes);
+    this.sortKey = oneOf(s.sortKey, ['newest', 'deadline', 'title'], 'newest');
+    this.pageSize = whole(s.pageSize, ADV_PAGE_SIZE, 100);
+    this.page = whole(s.page, 1);
+
+    // Left filter render hone ke baad usme bhi wahi selection dikhao
+    afterNextRender(() => {
+      this.filterCmp?.setFilter(this.filters);
+      this.cdr.markForCheck();
+    });
+  }
+
+  // User ne search / page / sort badla: dashboard par Resume ke liye yaad rakho
+  private remember(): void {
+    const f = this.filters;
+    const chosen = (vals: (string | number)[], list: DropdownItem[]) =>
+      list.filter((x) => vals.includes(x.id));
+    const detail = this.describe(this.applied, {
+      ...f,
+      states: this.toNames(f.states, this.states),
+      areas: this.toNames(f.areas, this.areas),
+      donors: this.toNames(f.donors, this.donors),
+    });
+
+    if (!detail && this.page === 1 && this.sortKey === 'newest') {
+      this.activity.forget('search');
+      return;
+    }
+    this.activity.remember('search', {
+      url: MENU_ROUTES['adv'],
+      detail: detail || 'All grants',
+      note: `Page ${this.page}`,
+      state: {
+        search: this.applied,
+        filters: f,
+        states: chosen(f.states, this.states),
+        areas: chosen(f.areas, this.areas),
+        donors: chosen(f.donors, this.donors),
+        postedRecent: this.appliedPosted,
+        sortKey: this.sortKey,
+        page: this.page,
+        pageSize: this.pageSize,
+      },
+    });
+  }
+
+  // "Closing / Posted in N days" ki dates hamesha aaj ke hisaab se
+  private freshDates(
+    f: AdvancedFilterValue,
+    closingSoon: boolean,
+    postedRecent: boolean,
+  ): AdvancedFilterValue {
+    if (closingSoon) {
+      return { ...f, dateBy: 'deadline', from: this.today(), to: this.plusDays(this.closingDays) };
+    }
+    if (postedRecent) {
+      return { ...f, dateBy: 'post', from: this.minusDays(this.postedDays), to: this.today() };
+    }
+    return f;
   }
 
   /* ---------- dropdown APIs ---------- */
@@ -375,6 +494,7 @@ export class AdvanceSearch {
   private commit(): void {
     this.applied = { ...this.search };
     if (this.filterCmp) this.filters = this.filterCmp.snapshot();
+    this.appliedPosted = this.postedRecent;
     this.page = 1;
   }
 
@@ -383,11 +503,13 @@ export class AdvanceSearch {
     this.commit();
     this.filtersOpenMobile = false;
     this.fetch();
+    this.remember();
   }
 
   // API me sort nahi hai, isliye sirf current page ke results sort hote hain
   onSortChange(): void {
     this.results = this.sorted(this.results);
+    this.remember();
   }
 
   resetAll(): void {
@@ -404,6 +526,7 @@ export class AdvanceSearch {
     this.draftTypes = [];
     this.commit();
     this.fetch();
+    this.remember();
   }
 
   /* ---------- API call ---------- */
@@ -516,12 +639,14 @@ export class AdvanceSearch {
     this.page = p;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     this.fetch();
+    this.remember();
   }
 
   onPageSizeChange(size: number): void {
     this.pageSize = size;
     this.page = 1;
     this.fetch();
+    this.remember();
   }
 
   /* =====================================================
@@ -848,6 +973,7 @@ export class AdvanceSearch {
     }
 
     this.fetch(); // label sahi hai, ab results refresh
+    this.remember();
 
     if (this.savedSearches.some((x) => x.label === label)) {
       this.flash('Ye search pehle se saved hai');
@@ -863,7 +989,7 @@ export class AdvanceSearch {
   }
 
   applySaved(s: SavedSearch): void {
-    const f = structuredClone(s.filters);
+    let f = structuredClone(s.filters);
     f.grantTypes = f.grantTypes ?? [];
     // Purani saved search me type chip me save hota tha, use filter me daal do
     if (!f.grantTypes.length && s.search.type && s.search.type !== 'all') {
@@ -872,19 +998,7 @@ export class AdvanceSearch {
     // Saare types select the = All Types (khaali)
     if (f.grantTypes.length === ADV_GRANT_TYPES.length) f.grantTypes = [];
 
-    // Closing in N days wali saved search: dates aaj ke hisaab se nayi lagao
-    if (s.search.closingSoon) {
-      f.dateBy = 'deadline';
-      f.from = this.today();
-      f.to = this.plusDays(this.closingDays);
-    }
-
-    // Posted in last N days wali saved search: dates aaj ke hisaab se nayi lagao
-    if (s.postedRecent) {
-      f.dateBy = 'post';
-      f.from = this.minusDays(this.postedDays);
-      f.to = this.today();
-    }
+    f = this.freshDates(f, s.search.closingSoon, !!s.postedRecent);
 
     this.search = { ...s.search, type: 'all' };
     this.filterCmp?.setFilter(f);
@@ -892,6 +1006,7 @@ export class AdvanceSearch {
     this.draftTypes = [...f.grantTypes];
     this.commit();
     this.fetch();
+    this.remember();
   }
 
   removeSaved(s: SavedSearch, ev: Event): void {

@@ -1,0 +1,13 @@
+{
+  "name": "grantsforus-donor-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Real US donors and their historical grant awards, from official government sources",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "sync": "node src/sync.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

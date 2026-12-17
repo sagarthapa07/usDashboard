@@ -37,6 +37,7 @@ interface Crumb {
 // Beech ke crumbs ka link (jis label ka page nahi hota, usko yahan se ek page de diya)
 const CRUMB_LINKS: Record<string, string> = {
   'Find Grants': '/latest',
+  'Donor Search': '/donor-search',
   'My Workspace': '/my-grants',
   Resources: '/sample-proposals',
   Alerts: '/funding-alerts',
@@ -155,6 +156,9 @@ export class Topbar implements OnInit, OnDestroy {
       return ['Find Grants', d?.shortTitle ?? 'Grant Details'];
     }
 
+    // Donor award history: /donor-awards/ein-562618866
+    if (base === '/donor-awards') return MOCK_PAGE_CRUMBS[base];
+
     // 3) Invoice details
     if (base === '/invoice' && parts.length > 1) {
       return ['My Workspace', 'My Invoices', 'Invoice details'];
@@ -225,7 +229,7 @@ export class Topbar implements OnInit, OnDestroy {
     event.preventDefault();
     this.isUserMenuOpen = false;
     this.signOut.emit();
-    this.auth.logout();
+    this.auth.logout('Logout button (topbar)');
   }
 
   /* Menu ke bahar click karne par dropdown band */

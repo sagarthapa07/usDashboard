@@ -22,6 +22,7 @@ import { Membership } from '../../core/membership';
 import { NotiPopupService } from '../../core/notipopup';
 import { GrantsPagingItem } from '../../../datatype';
 import { MENU_ROUTES } from '../../core/mock-data';
+import { RecentlyViewed } from '../recently-viewed/recently-viewed';
 
 interface CalCell {
   date: string; // 'yyyy-mm-dd' (Deadline Calendar page ko ye bheja jata hai)
@@ -57,7 +58,7 @@ const BOOKMARK_TYPE = 'Funding opportunity';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [FormsModule, DatePipe, DecimalPipe],
+  imports: [FormsModule, DatePipe, DecimalPipe, RecentlyViewed],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })

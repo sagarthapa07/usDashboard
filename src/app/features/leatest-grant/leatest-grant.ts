@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { CompareButton } from '../../shared/compare-button/compare-button';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, Subscription, catchError, map, of, switchMap, tap } from 'rxjs';
 import {
   DropdownItem,
@@ -22,7 +22,15 @@ import {
   SortKey,
   SortOption,
 } from '../../../datatype';
-import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
+import { LATEST_SORT_OPTIONS, MENU_ROUTES } from '../../core/mock-data';
+import {
+  ActivityService,
+  dropdownItems,
+  isoDate,
+  oneOf,
+  shortList,
+  whole,
+} from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { isAlreadySaved, parseSavedGrants, slugKey } from '../../core/bookmarks';
@@ -77,6 +85,9 @@ export class LeatestGrant implements OnInit {
 
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private destroyRef = inject(DestroyRef);
+  private activity = inject(ActivityService);
+  private route = inject(ActivatedRoute);
+  private resumeId: unknown = null; // pichli baar chuni hui grant
 
   // TODO: user ka IP kahin se lena (backend ya header se), production se pehle hardcode hatao
   private readonly userIp = '115.247.76.82';
@@ -147,8 +158,53 @@ export class LeatestGrant implements OnInit {
   // GetBookmarks ka jawab aa gaya (ya fail hua) = saved status pata hai
   private bookmarksReady = false;
 
+  /* =====================================================
+     CONTINUE WHERE YOU LEFT OFF
+     ===================================================== */
+  // Dashboard ke "Continue Browsing" se aaye ho to pichli state wapas lagao
+  private restore(): void {
+    const s = this.activity.resume('latest', this.route) as any;
+    if (!s) return;
+    const f = s.filter ?? {};
+    this.applied = {
+      state: dropdownItems(f.state),
+      area: dropdownItems(f.area),
+      from: isoDate(f.from),
+      to: isoDate(f.to),
+    };
+    this.draft = { ...this.applied };
+    this.sortKey = oneOf(s.sortKey, ['newest', 'deadline', 'title'], 'newest');
+    this.currentPage = whole(s.page, 1);
+    this.pageSize = whole(s.pageSize, 10, 100);
+    this.resumeId = s.selectedId;
+  }
+
+  private remember(): void {
+    const f = this.applied;
+    const detail = [
+      shortList(f.state.map((x) => x.name)),
+      shortList(f.area.map((x) => x.name)),
+      f.from || f.to ? `${f.from || '…'} – ${f.to || '…'}` : '',
+    ].filter(Boolean);
+
+    this.activity.remember('latest', {
+      url: MENU_ROUTES['latest'],
+      detail: detail.join(' · ') || 'All latest grants',
+      note: `Page ${this.currentPage}`,
+      state: {
+        filter: f,
+        sortKey: this.sortKey,
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        selectedId: this.selectedId,
+      },
+    });
+  }
+
   ngOnInit(): void {
     if (this.isBrowser) {
+      this.restore();
+
       // img ka error event bubble nahi hota, isliye capture=true
       const el = this.host.nativeElement;
       el.addEventListener('error', this.onImgError, true);
@@ -359,7 +415,10 @@ export class LeatestGrant implements OnInit {
           this.loading = false;
 
           // Naye page par pehli grant select
-          this.selectedId = this.pagedCards[0]?.id ?? null;
+          // (resume par pichli chuni hui grant, agar ab bhi isi page par hai)
+          const back = this.pagedCards.find((c) => c.id === this.resumeId);
+          this.resumeId = null;
+          this.selectedId = (back ?? this.pagedCards[0])?.id ?? null;
           this.detail = null;
           this.detailError = false;
           this.detailErrMsg = '';
@@ -741,7 +800,9 @@ export class LeatestGrant implements OnInit {
     this.applied = { ...this.draft };
     this.currentPage = 1;
     this.filtersOpen = false;
+    this.selectedId = null;
     this.loadGrants();
+    this.remember();
   }
 
   onReset(): void {
@@ -749,6 +810,7 @@ export class LeatestGrant implements OnInit {
     this.applied = { ...this.draft };
     this.currentPage = 1;
     this.loadGrants();
+    this.activity.forget('latest');
   }
 
   onAdvanced(): void {
@@ -758,6 +820,7 @@ export class LeatestGrant implements OnInit {
   onSort(v: SortKey): void {
     this.sortKey = v;
     this.sortCards();
+    this.remember();
   }
 
   // Card click
@@ -771,21 +834,28 @@ export class LeatestGrant implements OnInit {
     // Desktop: right side preview panel
     this.selectedId = g.id;
     this.loadDetail(g);
+    this.remember();
   }
 
   onPageChange(page: number): void {
     this.currentPage = page;
+    this.selectedId = null;
     this.loadGrants();
+    this.remember();
   }
 
   onPageSizeChange(size: number): void {
     this.pageSize = size;
     this.currentPage = 1;
+    this.selectedId = null;
     this.loadGrants();
+    this.remember();
   }
 
   // Full details page (same route jo "View Full Details" button use karta hai)
   onView(g: GrantCardData): void {
+    this.selectedId = g.id;
+    this.remember();
     this.router.navigate(['/grant', friendlyUrl(g.url) || g.id]);
   }
 

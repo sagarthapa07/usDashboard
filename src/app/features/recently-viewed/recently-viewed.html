@@ -1,0 +1,166 @@
+@if (limit()) {
+  <!-- =============== DASHBOARD CARD =============== -->
+  <section class="mini" aria-labelledby="mini-title">
+    <header class="mini-head">
+      <h2 id="mini-title"><i class="bi bi-clock-history" aria-hidden="true"></i> Recently Viewed</h2>
+      @if (total()) {
+        <a class="link" [routerLink]="pageRoute">
+          View All <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </a>
+      }
+    </header>
+
+    @for (r of latest(); track r.type + r.id) {
+      <div class="mini-row" [style]="tone(r)">
+        <button type="button" class="mini-open" [title]="r.title" (click)="open(r)">
+          <span class="tile"><i class="bi {{ types[r.type].icon }}" aria-hidden="true"></i></span>
+          <span class="mini-txt">
+            <b>{{ r.title }}</b>
+            <small>
+              <em>{{ types[r.type].label }}</em> {{ timeAgo(r.viewedAt) }}
+            </small>
+          </span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Remove"
+          [attr.aria-label]="'Remove ' + r.title"
+          (click)="remove(r)"
+        >
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+    } @empty {
+      <div class="empty">
+        <b>Nothing viewed yet</b>
+        Viewed records will appear here.
+      </div>
+    }
+  </section>
+} @else {
+  <!-- =============== MY ACTIVITY PAGE =============== -->
+  <section class="hero">
+    <div>
+      <h1>My Activity</h1>
+      <p>Resume your searches and quickly revisit the grants and resources you've explored.</p>
+    </div>
+    <div class="hero-ico" aria-hidden="true"><i class="bi bi-clock-history"></i></div>
+  </section>
+
+  <app-continue-activity />
+
+  <section class="history" aria-labelledby="rv-title">
+    <header class="section-head">
+      <div>
+        <h2 id="rv-title">Recently Viewed</h2>
+        <p>Grants, donor agencies and resources you've explored.</p>
+      </div>
+      <button type="button" class="link" [disabled]="!total()" (click)="askClear()">
+        Clear history
+      </button>
+    </header>
+
+    <div class="activity">
+      <div class="tools">
+        <div class="tabs" role="group" aria-label="Filter by record type">
+          @for (t of tabs; track t.label) {
+            <button
+              type="button"
+              class="tab"
+              [class.active]="tab() === t"
+              [attr.aria-pressed]="tab() === t"
+              (click)="pickTab(t)"
+            >
+              {{ t.label }}
+            </button>
+          }
+        </div>
+
+        <div class="search-tools">
+          <label class="search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input
+              #q
+              type="search"
+              placeholder="Search activity..."
+              aria-label="Search recent activity"
+              [value]="query()"
+              (input)="search(q.value)"
+            />
+          </label>
+          <select #s aria-label="Sort activity" (change)="oldestFirst.set(s.value === 'old')">
+            <option value="new">Newest first</option>
+            <option value="old">Oldest first</option>
+          </select>
+        </div>
+      </div>
+
+      @for (g of groups(); track g.label) {
+        <div class="date-group">{{ g.label }}</div>
+        @for (r of g.items; track r.type + r.id) {
+          <div class="rec" [style]="tone(r)">
+            <div class="record">
+              <span class="tile"><i class="bi {{ types[r.type].icon }}" aria-hidden="true"></i></span>
+              <div class="record-name">
+                <button type="button" (click)="open(r)">{{ r.title }}</button>
+                <small>Viewed at {{ r.viewedAt | date: 'h:mm a' }}</small>
+              </div>
+            </div>
+            <span class="type">{{ types[r.type].label }}</span>
+            <time class="time">{{ timeAgo(r.viewedAt) }}</time>
+            <div class="actions">
+              <button
+                type="button"
+                class="open"
+                title="Open details"
+                [attr.aria-label]="'Open ' + r.title"
+                (click)="open(r)"
+              >
+                <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Remove from history"
+                [attr.aria-label]="'Remove ' + r.title"
+                (click)="remove(r)"
+              >
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+        }
+      } @empty {
+        <div class="empty">
+          <b>{{ total() ? 'No matching activity' : 'Your history is empty' }}</b>
+          {{ total() ? 'Try another search or filter.' : 'Viewed records will appear here.' }}
+        </div>
+      }
+
+      <footer class="foot">
+        <span aria-live="polite">Showing {{ shown().length }} of {{ found().length }} records</span>
+        @if (canExpand()) {
+          <button type="button" class="link" (click)="expanded.set(!expanded())">
+            {{ expanded() ? 'Show less' : 'View all activity' }}
+            <i class="bi" [class.bi-arrow-up]="expanded()" [class.bi-arrow-right]="!expanded()"></i>
+          </button>
+        }
+      </footer>
+    </div>
+
+    <p class="privacy">
+      <i class="bi bi-info-circle" aria-hidden="true"></i>
+      Your last 20 records from the past 30 days are stored only in this browser.
+    </p>
+  </section>
+
+  <dialog #clearBox class="clear-dlg" aria-labelledby="clear-title">
+    <h2 id="clear-title">Clear browsing history?</h2>
+    <p>This removes all records from your history. Your resume cards will remain.</p>
+    <div class="dlg-actions">
+      <button type="button" class="dlg-btn" (click)="clearBox.close()">Close</button>
+      <button type="button" class="dlg-btn danger" (click)="clearAll()">Clear history</button>
+    </div>
+  </dialog>
+}

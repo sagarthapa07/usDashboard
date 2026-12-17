@@ -1,4 +1,4 @@
-import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
+import { Inject, Injectable, PLATFORM_ID, isDevMode } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { BehaviorSubject } from 'rxjs';
 import { MemberCookie, SessionVariable } from '../../datatype';
@@ -8,6 +8,9 @@ import { Common } from './common';
 const TOKEN_KEY = 'gfu_token';
 const MEMBER_KEY = 'gfu_member'; // { memberId (encrypted), name, email, planId, platform }
 const USER_KEY = 'gfu_user';
+// Recently Viewed / Continue ki keys (activity.service.ts). Member ID ke saath banti hain,
+// isliye logout par hatani nahi: wahi member dobara login kare to apni history mile.
+export const ACTIVITY_PREFIX = 'gfu_activity_';
 const LAST_LOGOUT_KEY = 'gfu_last_logout'; // DEBUG: logout ka reason yahan save hota hai
 
 const SESSION_DAYS = 7; // cookie stays this many days (even after JWT expires)
@@ -17,10 +20,19 @@ const REFRESH_SKEW_SEC = 30; // JWT expire hone se itne second pehle refresh
 // const DEBUG_AUTH = true;
 const DEBUG_AUTH = false;
 
+// Logout ki wajah console me error ban kar dikhti hai. ng serve (localhost) par ON, live par OFF.
+const LOG_LOGOUT = isDevMode();
+
 // DEBUG: true hai to logout se pehle `debugger` se page ruk jayega (DevTools khula hona chahiye).
 // const BREAK_ON_LOGOUT = true;
 const BREAK_ON_LOGOUT = false;
-const CLIENT_IP = ''; // API ko clientIP chahiye, abhi khali bhej rahe hain
+
+// Sirf localhost (ng serve): login ke saath server "rToken" cookie deta hai, refresh usi se hota hai. Browser
+// localhost par doosre domain ki cookie save nahi karta, isliye wahi API proxy.conf.json ke raaste bulate hain.
+// Proxy na mile to apne aap seedhi API (environment.web) chalti hai, login kabhi nahi rukta.
+const LOCAL_PROXY = isDevMode() ? '/webapi/api' : '';
+// Login me clientIP khali nahi hona chahiye. grantsforus.app bhi yahi bhejta hai, wahan refresh isi ke saath chalta hai.
+const CLIENT_IP = 'hi';
 
 // All user-facing messages (English only)
 export const NETWORK_ERROR =
@@ -60,9 +72,9 @@ export class Auth {
   private refreshing: Promise<string> | null = null;
   private loggingOut = false;
 
-  // Login: web API | Refresh + Revoke (logout): accounts API
+  // Login + Refresh: web API (dono ek hi server, warna refresh 400 deta hai) | Revoke (logout): accounts API
   private readonly loginUrl = `${environment.web}/Member/AuthenticateMember`;
-  private readonly refreshUrl = `${environment.accountsUrl}/refresh-token`;
+  private readonly refreshUrl = `${environment.web}/Member/RefreshToken`; // GET
   private readonly revokeUrl = `${environment.accountsUrl}/revoke-token`;
 
   // Topbar isse user ka naam / plan live sunta hai
@@ -132,7 +144,7 @@ export class Auth {
 
   // Logout se theek pehle: console me poori detail + debugger
   private breakOnLogout(reason: string, detail?: unknown): void {
-    if (!DEBUG_AUTH || !this.isBrowser) return;
+    if (!LOG_LOGOUT || !this.isBrowser) return;
 
     const info = {
       reason,
@@ -149,8 +161,7 @@ export class Auth {
       `%c[AUTH] LOGOUT HONE WALA HAI: ${reason}`,
       'color:#fff;background:#dc2626;padding:2px 6px',
     );
-    console.log(info);
-    console.trace('Logout kisne bulaya (call stack)');
+    console.error('[AUTH] LOGOUT KI WAJAH:', reason, info);
     console.groupEnd();
 
     if (BREAK_ON_LOGOUT) {
@@ -160,7 +171,7 @@ export class Auth {
 
   // Reason ko localStorage me rakho, taaki redirect ke baad login page par dikh sake
   private rememberLogout(reason: string, detail?: unknown): void {
-    if (!DEBUG_AUTH || !this.isBrowser) return;
+    if (!LOG_LOGOUT || !this.isBrowser) return;
     try {
       localStorage.setItem(
         LAST_LOGOUT_KEY,
@@ -171,11 +182,11 @@ export class Auth {
 
   // Login page par pichle logout ka reason dikhao (redirect ke baad console clear ho jata hai)
   private showLastLogout(): void {
-    if (!DEBUG_AUTH || !this.isBrowser) return;
+    if (!LOG_LOGOUT || !this.isBrowser) return;
     try {
       const raw = localStorage.getItem(LAST_LOGOUT_KEY);
       if (!raw) return;
-      console.warn('[AUTH] PICHLA LOGOUT REASON:', JSON.parse(raw));
+      console.error('[AUTH] PICHLE LOGOUT KI WAJAH:', JSON.parse(raw));
       localStorage.removeItem(LAST_LOGOUT_KEY);
     } catch {}
   }
@@ -289,7 +300,7 @@ export class Auth {
 
     let res: MemberLoginResponse;
     try {
-      res = await this.post(this.loginUrl, {
+      res = await this.webCall('POST', this.loginUrl, {
         emailId: email,
         password: encrypted,
         clientIP: CLIENT_IP,
@@ -352,8 +363,14 @@ export class Auth {
         message: e?.message,
         invalidSession: e?.invalidSession === true,
         network: e?.network === true,
-        serverResponse: e?.serverRes,
+        serverResponse: e?.serverRes && {
+          status: e.serverRes.status,
+          successCode: e.serverRes.successCode,
+          message: e.serverRes.message,
+        },
         errorName: e?.name,
+        refreshCookie: /(^|; )rToken=/.test(document.cookie) ? 'hai' : 'NAHI HAI: logout karke dobara login karo',
+        purana_token: this.jwtInfo(startToken),
       };
 
       if (sessionInvalid) {
@@ -413,7 +430,8 @@ export class Auth {
       }
 
       this.dbg('refresh-token API call ja rahi hai', this.refreshUrl);
-      const res = await this.post(this.refreshUrl, {}, startToken ?? undefined);
+      // Cookie (rToken) ke saath purana token bhi header me, bilkul grantsforus.app ki tarah
+      const res = await this.webCall('GET', this.refreshUrl, undefined, startToken ?? undefined);
       this.dbg('refresh-token API response', {
         status: res?.status,
         successCode: res?.successCode,
@@ -445,15 +463,45 @@ export class Auth {
     return msg && !/^HTTP \d+/.test(msg) ? msg : LOGIN_FAILED;
   }
 
-  // Saari POST calls yahin se jaati hain
-  private async post(url: string, body?: object, jwt?: string, timeoutMs = 15000): Promise<any> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  // Login / refresh. Localhost par pehle proxy se; wahan se JSON na aaye (proxy nahi chal rahi) to seedhi API
+  private async webCall(
+    method: 'GET' | 'POST',
+    url: string,
+    body?: object,
+    jwt?: string,
+  ): Promise<any> {
+    if (LOCAL_PROXY) {
+      try {
+        const res = await this.send(method, url.replace(environment.web, LOCAL_PROXY), body, jwt);
+        if (res) return res;
+      } catch (e: any) {
+        if (e?.serverRes) throw e; // asli API ka jawab hai, jaise galat password
+      }
+      this.dbg('Local proxy nahi mili, seedhi API');
+    }
+    return this.send(method, url, body, jwt);
+  }
+
+  private post(url: string, body: object, jwt?: string, timeoutMs?: number): Promise<any> {
+    return this.send('POST', url, body, jwt, timeoutMs);
+  }
+
+  // Login, refresh, revoke: saari calls yahin se jaati hain
+  private async send(
+    method: 'GET' | 'POST',
+    url: string,
+    body?: object,
+    jwt?: string,
+    timeoutMs = 15000,
+  ): Promise<any> {
+    const headers: Record<string, string> = {};
+    if (body) headers['Content-Type'] = 'application/json';
     if (jwt) headers['Authorization'] = `Bearer ${jwt}`;
 
     let res: Response;
     try {
       res = await fetch(url, {
-        method: 'POST',
+        method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
         credentials: 'include',
@@ -461,7 +509,7 @@ export class Auth {
       });
     } catch (e: any) {
       const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
-      this.dbg(`POST fail (${timedOut ? 'TIMEOUT' : 'NETWORK'})`, { url, error: e?.name });
+      this.dbg(`${method} fail (${timedOut ? 'TIMEOUT' : 'NETWORK'})`, { url, error: e?.name });
       const err: any = new Error(timedOut ? TIMEOUT_ERROR : NETWORK_ERROR);
       err.network = !timedOut; // CORS / network fail (fetch me status nahi hota)
       throw err;
@@ -469,7 +517,7 @@ export class Auth {
 
     const data = await res.json().catch(() => null);
     if (!res.ok) {
-      this.dbg(`POST HTTP ${res.status}`, { url, body: data });
+      this.dbg(`${method} HTTP ${res.status}`, { url, body: data });
       const err: any = new Error(data?.message || `HTTP ${res.status}`);
       err.status = res.status;
       err.serverRes = data;
@@ -495,7 +543,7 @@ export class Auth {
 
     if (!ok || !jwt) {
       const err: any = new Error(res?.message || failMessage);
-      err.invalidSession = true;
+      err.invalidSession = !!res; // JSON hi nahi aaya (server ka HTML page) to logout nahi
       err.serverRes = res;
       throw err;
     }
@@ -582,7 +630,7 @@ export class Auth {
       .join('');
   }
 
-  // Logout: memory + cookies + localStorage + sessionStorage sab saaf
+  // Logout: memory + cookies + localStorage (activity history chhodkar) + sessionStorage saaf
   private clear(): void {
     this.token = null;
     this.user = null;
@@ -591,7 +639,9 @@ export class Auth {
     if (this.isBrowser) {
       this.common.deleteAllCookie();
       try {
-        localStorage.clear();
+        Object.keys(localStorage)
+          .filter((k) => !k.startsWith(ACTIVITY_PREFIX))
+          .forEach((k) => localStorage.removeItem(k));
         sessionStorage.clear();
       } catch {}
     }

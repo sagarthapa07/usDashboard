@@ -124,6 +124,10 @@ import {
   InsightPeriod,
   InsightSector,
   InsightReport,
+  RecentType,
+  RecentTypeInfo,
+  WorkPage,
+  WorkPageInfo,
 } from '../../datatype';
 
 const toItems = (names: string[]): DropdownItem[] => names.map((n) => ({ id: n, name: n }));
@@ -641,6 +645,7 @@ export const MOCK_BRAND: BrandInfo = {
 
 export const MOCK_HELP_BUTTON: HelpButtonInfo = {
   label: 'Need help?',
+  url: 'https://support.grantsforus.app/hc/en-us/requests/new',
   icon: 'bi-headset',
 };
 
@@ -661,6 +666,7 @@ export const MOCK_MAIN_MENU: MenuEntry[] = [
   // { type: 'link', label: 'My Favorites', key: 'fav', icon: 'bi-heart' },
   // { type: 'link', label: 'My Archives', key: 'arch', icon: 'bi-archive' },
   { type: 'link', label: 'Saved Searches', key: 'ss', icon: 'bi-bookmark' },
+  { type: 'link', label: 'My Activity', key: 'rv', icon: 'bi-clock-history' },
   { type: 'link', label: 'Compare Grants', key: 'cmp', icon: 'bi-columns-gap' },
   { type: 'link', label: 'Funding Insights', key: 'fi', icon: 'bi-bar-chart' },
   // { type: 'link', label: 'Download History', key: 'dl', icon: 'bi-download' },
@@ -1057,6 +1063,7 @@ export const MENU_ROUTES: Record<string, string> = {
   map: '/grants/map',
   cmp: '/compare',
   fi: '/funding-insights',
+  rv: '/recently-viewed',
 };
 
 // Topbar me dikhne wala page ka naam (URL => title)
@@ -1074,6 +1081,7 @@ export const MOCK_PAGE_TITLES: Record<string, string> = {
   '/download-list': 'Your Download List',
   '/my-invoices': 'My Invoices',
   '/donor-search': 'Donor Search',
+  '/donor-awards': 'Donor Award History',
   '/funding-alerts': 'Funding Alert Settings',
   '/alert-grants': 'Alert Grants',
   '/update-profile': 'Update Profile',
@@ -1095,6 +1103,82 @@ export const MOCK_PAGE_TITLES: Record<string, string> = {
   '/grants/map': 'Grants Map',
   '/compare': 'Compare Grants',
   '/funding-insights': 'Funding Insights',
+  '/recently-viewed': 'My Activity',
+};
+
+/* =====================================================
+   RECENTLY VIEWED + CONTINUE WHERE YOU LEFT OFF (sirf naam aur icon, data LocalStorage se)
+   ===================================================== */
+export const RECENT_TYPES: Record<RecentType, RecentTypeInfo> = {
+  grant: { label: 'Grant', icon: 'bi-cash-coin', color: 'funding' },
+  donor: { label: 'Donor Agency', icon: 'bi-bank', color: 'donor' },
+  article: { label: 'Article', icon: 'bi-journal-text', color: 'article' },
+  ebook: { label: 'Ebook', icon: 'bi-book', color: 'ebook' },
+  proposal: { label: 'Sample Proposal', icon: 'bi-file-earmark-text', color: 'proposal' },
+  webinar: { label: 'Webinar', icon: 'bi-camera-video', color: 'video' },
+};
+
+export const WORK_PAGES: Record<WorkPage, WorkPageInfo> = {
+  search: {
+    label: 'Advanced Search',
+    icon: 'bi-search',
+    action: 'Resume Search',
+    color: 'funding',
+    desc: 'Your last grant search with its filters.',
+  },
+  donors: {
+    label: 'Donor Search',
+    icon: 'bi-bank',
+    action: 'Resume Search',
+    color: 'donor',
+    desc: 'Your last donor agency search.',
+  },
+  latest: {
+    label: 'Latest Grants',
+    icon: 'bi-lightning-charge',
+    action: 'Continue Browsing',
+    color: 'funding',
+    desc: 'The latest grants you were browsing.',
+  },
+  states: {
+    label: 'Grants by States / Counties',
+    icon: 'bi-geo-alt',
+    action: 'Continue Browsing',
+    color: 'donor',
+    desc: 'Local opportunities you were exploring.',
+  },
+  map: {
+    label: 'Grant Map',
+    icon: 'bi-map',
+    action: 'Continue Browsing',
+    color: 'proposal',
+    desc: 'Your last view of the grant map.',
+  },
+  calendar: {
+    label: 'Deadline Calendar',
+    icon: 'bi-calendar3',
+    action: 'Continue Browsing',
+    color: 'video',
+    desc: 'The deadlines you were checking.',
+  },
+  grant: {
+    label: 'Grant Details',
+    icon: 'bi-cash-coin',
+    action: 'Continue Browsing',
+    color: 'funding',
+  },
+  article: {
+    label: 'Article',
+    icon: 'bi-journal-text',
+    action: 'Continue Reading',
+    color: 'article',
+  },
+  ebook: {
+    label: 'Ebook',
+    icon: 'bi-book',
+    action: 'Continue Reading',
+    color: 'ebook',
+  },
 };
 
 /* =====================================================
@@ -1117,6 +1201,7 @@ export const MOCK_PAGE_CRUMBS: Record<string, string[]> = {
   '/download-list': ['Resources', 'Sample Proposals', 'Your Download List'],
   '/my-invoices': ['My Workspace', 'My Invoices'],
   '/donor-search': ['Donor Search'],
+  '/donor-awards': ['Donor Search', 'Award History'],
   '/funding-alerts': ['Alerts', 'Funding Alert Settings'],
   '/alert-grants': ['Alerts', 'Alert Grants'],
   '/update-profile': ['Account', 'Update Profile'],
@@ -1139,6 +1224,7 @@ export const MOCK_PAGE_CRUMBS: Record<string, string[]> = {
   '/search': ['Search Results'],
   '/compare': ['Find Grants', 'Compare Grants'],
   '/funding-insights': ['Insights'],
+  '/recently-viewed': ['My Workspace', 'My Activity'],
 };
 
 /* =====================================================
@@ -3978,7 +4064,7 @@ export const DONOR_PAGE_TEXT: DonorPageText = {
   titleStart: 'Donor',
   titleAccent: 'Search',
   subtitle:
-    'Find funders by country, focus and area of interest, and save the ones you want to approach.',
+    'Find US funders by state, focus and area of interest, and save the ones you want to approach.',
   tutorialBtn: 'Watch video tutorial',
   searchPlaceholder: 'Donor name or topic',
   searchBtn: 'Search',
@@ -3992,7 +4078,7 @@ export const DONOR_PAGE_TEXT: DonorPageText = {
   resetBtn: 'Reset filters',
   tutorialTitle: 'How to search donor profiles',
   tutorialSteps: [
-    'Pick a donor country, a focus country or both.',
+    'Pick the state a donor is based in, a state it funds, or both.',
     'Choose an area of interest, or type a keyword such as a topic or donor name.',
     'Tap the heart on any donor to save it, then use Saved to review your shortlist.',
   ],
@@ -4002,11 +4088,12 @@ export const DONOR_SORT_OPTIONS: DonorSortOption[] = [
   { key: 'newest', label: 'Newest first' },
   { key: 'az', label: 'Name A–Z' },
   { key: 'za', label: 'Name Z–A' },
-  { key: 'country', label: 'Country' },
+  { key: 'country', label: 'State' },
 ];
 
-export const DONOR_PAGE_SIZES = [10, 25, 50, 100];
-export const DONOR_DEFAULT_PAGE_SIZE = 10;
+// 12 ke multiples: grid me 2, 3 ya 4 column, har row poori bharti hai
+export const DONOR_PAGE_SIZES = [12, 24, 48, 96];
+export const DONOR_DEFAULT_PAGE_SIZE = 12;
 
 // Avatar ke colours
 export const DONOR_COLORS = ['#2a5b9d', '#15803d', '#7c3aed', '#c2410c', '#be185d', '#a16207'];
@@ -4015,17 +4102,17 @@ export const DONOR_COLORS = ['#2a5b9d', '#15803d', '#7c3aed', '#c2410c', '#be185
 export const DONOR_FILTER_SECTIONS: DonorFilterSection[] = [
   {
     key: 'countries',
-    label: 'Donor Country',
+    label: 'Donor State',
     icon: 'bi-geo-alt',
-    placeholder: 'Search Donor Country...',
-    empty: 'No countries found',
+    placeholder: 'Search Donor State...',
+    empty: 'No states found',
   },
   {
     key: 'focuses',
-    label: 'Focus Country',
+    label: 'Focus State',
     icon: 'bi-globe2',
-    placeholder: 'Search Focus Country...',
-    empty: 'No countries found',
+    placeholder: 'Search Focus State...',
+    empty: 'No states found',
   },
   {
     key: 'areas',
@@ -4036,362 +4123,22 @@ export const DONOR_FILTER_SECTIONS: DonorFilterSection[] = [
   },
 ];
 
-// area = neeche donors me jo area naam use hua hai wahi likhna
+// area = backend/donor-service/src/categories.mjs wala naam
 export const DONOR_POPULAR: DonorPopularSearch[] = [
   { label: 'Grant Giving Funders for Education', area: 'Education' },
-  { label: 'Global Donors for Children', area: 'Children' },
-  { label: 'International Donors Giving Grant for Women', area: 'Women' },
-  { label: 'Grant Making Foundations for Human Rights', area: 'Human Rights' },
+  { label: 'Donors for Arts and Culture', area: 'Arts & Culture' },
+  { label: 'Grant Making Foundations for Human Rights', area: 'Civil & Human Rights' },
   { label: 'Funders for Agriculture, Food and Nutrition', area: 'Agriculture & Food' },
-  { label: 'Donors for Environment Conservation and Wildlife', area: 'Environment' },
-  { label: 'Global Funder for Alleviation of Poverty', area: 'Poverty Alleviation' },
+  { label: 'Donors for Environment Conservation', area: 'Environment' },
+  { label: 'Funders for Human Services and Poverty Relief', area: 'Human Services' },
   { label: 'Grant Giving Foundations for Empowerment of Youth', area: 'Youth' },
-  {
-    label: 'Top Foundations giving grant for Water, Sanitation and Hygiene',
-    area: 'Water & Sanitation',
-  },
-  { label: 'Top Donors for Healthcare Projects around the Globe', area: 'Health' },
+  { label: 'Funders for Housing and Shelter', area: 'Housing' },
+  { label: 'Top Donors for Medical Research', area: 'Medical Research' },
+  { label: 'Top Donors for Healthcare Projects', area: 'Health' },
 ];
 
-const DONOR_UK = 'United Kingdom';
-const DONOR_US = 'United States';
+// Donors, unki states aur areas: donor API se (core/api.ts -> getDonors, getDonorFacets)
 
-const donorSlug = (s: string): string => s.toLowerCase().replace(/[^a-z]+/g, '-');
-
-const mkDonor = (
-  id: number,
-  name: string,
-  country: string,
-  focus: string,
-  areas: string[],
-  posted: string,
-  url?: string,
-): DonorItem => ({
-  id,
-  name,
-  country,
-  focus,
-  areas,
-  posted,
-  url: url ?? `https://www.example.org/${donorSlug(name)}`,
-});
-
-// Real app me ye donors API se aayenge
-export const MOCK_DONOR_LIST: DonorItem[] = [
-  mkDonor(
-    1,
-    'Advancing Peace and Stability in Sinjar',
-    'Iraq',
-    'Iraq',
-    ['Community Development'],
-    '2026-06-29',
-    'https://arabstates.unwomen.org/en',
-  ),
-  mkDonor(
-    2,
-    'Discover Graduate Programme',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Engagement'],
-    '2026-06-29',
-    'https://www.vodacom.com/',
-  ),
-  mkDonor(
-    3,
-    'Achlachan Wind Farm Community Fund for Local Development',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Development'],
-    '2026-06-29',
-    'https://www.foundationscotland.org.uk/',
-  ),
-  mkDonor(
-    4,
-    'Stronger Communities Fund',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Development'],
-    '2026-06-29',
-    'https://www.welovemcrcharity.org/',
-  ),
-  mkDonor(
-    5,
-    'Triton Knoll Offshore Community Wind Farm Fund',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Development'],
-    '2026-06-29',
-    'https://www.example.org/triton-knoll-fund',
-  ),
-  mkDonor(
-    6,
-    'Caithness Futures Fund Supporting Community Wellbeing and Development',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Engagement'],
-    '2026-06-29',
-    'https://www.developmentaid.org/',
-  ),
-  mkDonor(
-    7,
-    'Harry Payne Fund Supporting Disadvantaged Communities',
-    DONOR_UK,
-    DONOR_UK,
-    ['Community Development'],
-    '2026-06-29',
-    'https://www.heartofenglandcf.org/',
-  ),
-  mkDonor(
-    8,
-    'Helpusadopt.org',
-    DONOR_US,
-    DONOR_US,
-    ['Family', 'Financial Assistance', 'Financial Management', 'Accounts and Finance'],
-    '2026-05-27',
-    'https://www.helpusadopt.org/',
-  ),
-  mkDonor(
-    9,
-    'Partnership for Economic Policy',
-    'Kenya',
-    'Kenya',
-    ['Economic Development'],
-    '2026-05-27',
-    'https://www.pep-net.org/',
-  ),
-  mkDonor(10, 'Global Education Access Fund', DONOR_US, 'Global', ['Education'], '2026-06-28'),
-  mkDonor(
-    11,
-    "Little Steps Children's Trust",
-    DONOR_UK,
-    DONOR_UK,
-    ['Children', 'Family'],
-    '2026-06-27',
-  ),
-  mkDonor(
-    12,
-    'Women Rising Foundation',
-    'Canada',
-    'Kenya',
-    ['Women', 'Economic Development'],
-    '2026-06-26',
-  ),
-  mkDonor(13, 'Rights First Giving Circle', 'Netherlands', 'India', ['Human Rights'], '2026-06-24'),
-  mkDonor(
-    14,
-    'Harvest Together Grant',
-    'Germany',
-    'Nigeria',
-    ['Agriculture & Food', 'Poverty Alleviation'],
-    '2026-06-22',
-  ),
-  mkDonor(15, 'Wildlife and Wetlands Trust', 'Australia', 'Global', ['Environment'], '2026-06-20'),
-  mkDonor(
-    16,
-    'Bright Futures Youth Fund',
-    DONOR_US,
-    DONOR_US,
-    ['Youth', 'Education'],
-    '2026-06-18',
-  ),
-  mkDonor(
-    17,
-    'Clean Water for All Initiative',
-    'Switzerland',
-    'Kenya',
-    ['Water & Sanitation', 'Health'],
-    '2026-06-16',
-  ),
-  mkDonor(
-    18,
-    'Community Health Partners Fund',
-    DONOR_UK,
-    'India',
-    ['Health', 'Community Development'],
-    '2026-06-14',
-  ),
-  mkDonor(
-    19,
-    'Pathways Out of Poverty Fund',
-    'Sweden',
-    'Nigeria',
-    ['Poverty Alleviation', 'Economic Development'],
-    '2026-06-12',
-  ),
-  mkDonor(
-    20,
-    'Nordic Climate Action Grant',
-    'Norway',
-    'Global',
-    ['Environment', 'Community Development'],
-    '2026-06-10',
-  ),
-  mkDonor(
-    21,
-    'Safe Schools Giving Foundation',
-    'Ireland',
-    'Ireland',
-    ['Education', 'Children'],
-    '2026-06-08',
-  ),
-  mkDonor(
-    22,
-    'Rural Livelihoods Support Fund',
-    'Denmark',
-    'Kenya',
-    ['Agriculture & Food', 'Economic Development'],
-    '2026-06-06',
-  ),
-  mkDonor(
-    23,
-    "Equal Voices Women's Fund",
-    'Kenya',
-    'India',
-    ['Women', 'Human Rights'],
-    '2026-06-04',
-  ),
-  mkDonor(
-    24,
-    'Youth Leadership Seed Grant',
-    'Singapore',
-    'Nigeria',
-    ['Youth', 'Community Development'],
-    '2026-06-02',
-  ),
-  mkDonor(
-    25,
-    'Sanitation and Hygiene Alliance',
-    'Netherlands',
-    'Global',
-    ['Water & Sanitation'],
-    '2026-05-30',
-  ),
-  mkDonor(
-    26,
-    'Family Support Network Grant',
-    DONOR_US,
-    DONOR_US,
-    ['Family', 'Financial Assistance'],
-    '2026-05-28',
-  ),
-  mkDonor(
-    27,
-    'Small Business Boost Fund',
-    'India',
-    'Kenya',
-    ['Economic Development', 'Financial Management'],
-    '2026-05-25',
-  ),
-  mkDonor(
-    28,
-    'Digital Learning Foundation',
-    'Finland',
-    'India',
-    ['Education', 'Youth'],
-    '2026-05-22',
-  ),
-  mkDonor(
-    29,
-    'Coastal Communities Resilience Fund',
-    'Japan',
-    'Nigeria',
-    ['Environment', 'Community Engagement'],
-    '2026-05-20',
-  ),
-  mkDonor(30, 'Maternal Health Initiative', 'France', 'Global', ['Health', 'Women'], '2026-05-18'),
-  mkDonor(
-    31,
-    'Food Security Partnership',
-    'Italy',
-    'Italy',
-    ['Agriculture & Food', 'Health'],
-    '2026-05-15',
-  ),
-  mkDonor(
-    32,
-    'Inclusive Growth Foundation',
-    'Belgium',
-    'Kenya',
-    ['Economic Development', 'Poverty Alleviation'],
-    '2026-05-12',
-  ),
-  mkDonor(
-    33,
-    'Civic Voices Engagement Fund',
-    'South Africa',
-    'India',
-    ['Community Engagement', 'Human Rights'],
-    '2026-05-10',
-  ),
-  mkDonor(
-    34,
-    'Youth Skills for Work Grant',
-    'Nigeria',
-    'Nigeria',
-    ['Youth', 'Economic Development'],
-    '2026-05-08',
-  ),
-  mkDonor(
-    35,
-    'Neighbourhood Renewal Trust',
-    DONOR_UK,
-    'Global',
-    ['Community Development', 'Community Engagement'],
-    '2026-05-06',
-  ),
-  mkDonor(
-    36,
-    'Child Nutrition Giving Programme',
-    'India',
-    'India',
-    ['Children', 'Agriculture & Food'],
-    '2026-05-04',
-  ),
-  mkDonor(
-    37,
-    'Accounts and Audit Support Fund',
-    DONOR_US,
-    'Kenya',
-    ['Accounts and Finance', 'Financial Management'],
-    '2026-05-02',
-  ),
-  mkDonor(
-    38,
-    'Peace and Dialogue Fund',
-    'Spain',
-    'India',
-    ['Human Rights', 'Community Engagement'],
-    '2026-04-28',
-  ),
-  mkDonor(
-    39,
-    'Climate Smart Farming Grant',
-    'Kenya',
-    'Nigeria',
-    ['Agriculture & Food', 'Environment'],
-    '2026-04-25',
-  ),
-  mkDonor(
-    40,
-    'Women in Enterprise Fund',
-    'Ghana',
-    'Global',
-    ['Women', 'Economic Development'],
-    '2026-04-22',
-  ),
-];
-
-// Filter ki lists donors se apne aap ban jaati hain
-const donorUniq = (list: string[]): string[] =>
-  Array.from(new Set(list)).sort((a, b) => a.localeCompare(b));
-
-export const DONOR_COUNTRIES: string[] = donorUniq(MOCK_DONOR_LIST.map((d) => d.country));
-export const DONOR_FOCUS_COUNTRIES: string[] = [
-  'Global',
-  ...donorUniq(MOCK_DONOR_LIST.map((d) => d.focus).filter((f) => f !== 'Global')),
-];
-export const DONOR_AREA_LIST: string[] = donorUniq(MOCK_DONOR_LIST.flatMap((d) => d.areas));
-export const MOCK_SAVED_DONOR_IDS: number[] = [1, 3];
 /* =====================================================
    26. FUNDING ALERTS page ka data
    ===================================================== */
@@ -6208,6 +5955,7 @@ export const ARTICLE_ROUTE_DETAIL = '/article';
 export const ARTICLE_ROUTE_LIST = '/articles';
 export const ARTICLE_ROUTE_SEARCH = '/advanced-search';
 export const ROUTE_PARENTS: Record<string, string> = {
+  '/donor-awards': '/donor-search',
   [ARTICLE_ROUTE_DETAIL]: ARTICLE_ROUTE_LIST,
 };
 

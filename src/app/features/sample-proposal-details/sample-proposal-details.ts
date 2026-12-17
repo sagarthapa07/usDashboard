@@ -1,4 +1,13 @@
-import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -10,10 +19,12 @@ import {
   SP_DEFAULT_ICON,
   SP_DETAIL_TEXT,
   SP_PAGE_TEXT,
+  SP_ROUTE_DETAIL,
   SP_ROUTE_LIST,
   SP_TAG_COLORS,
   getSampleProposal,
 } from '../../core/mock-data';
+import { ActivityService } from '../../core/activity.service';
 import { PdfViewer } from '../../shared/pdf-viewer/pdf-viewer';
 
 @Component({
@@ -28,6 +39,23 @@ export class SampleProposalDetails {
 
     private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private activity = inject(ActivityService);
+
+  constructor() {
+    // Proposal khulte hi Recently Viewed me daalo
+    effect(() => {
+      const p = this.proposal();
+      if (!p) return;
+      untracked(() =>
+        this.activity.viewed({
+          id: String(p.id),
+          title: p.title,
+          type: 'proposal',
+          url: `${SP_ROUTE_DETAIL}/${p.id}`,
+        }),
+      );
+    });
+  }
 
   @ViewChild('viewerEl') viewerEl?: ElementRef<HTMLElement>;
 

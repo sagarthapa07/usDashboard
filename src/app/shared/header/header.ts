@@ -31,6 +31,6 @@ export class Header {
   }
 
   onLogout(): void {
-    this.auth.logout();
+    this.auth.logout('Logout button (header)');
   }
 }

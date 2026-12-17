@@ -50,7 +50,7 @@
         <i class="bi bi-layers"></i>
         <select #ty aria-label="Grant type" (change)="setType(ty.value)">
           <option value="">All Grant Types</option>
-          @for (t of types; track t.key) {
+          @for (t of types; track t.key) {  
             <option [value]="t.key" [selected]="t.key === type()">{{ t.label }}</option>
           }
         </select>

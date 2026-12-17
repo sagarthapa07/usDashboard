@@ -1,12 +1,22 @@
 import { Auth } from './auth';
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { NavigationEnd, Router } from '@angular/router';
-import { Observable, catchError, filter, finalize, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import { Observable, catchError, filter, finalize, map, of, shareReplay, switchMap, tap, timeout } from 'rxjs';
 import { parseSavedGrants } from './bookmarks';
 import {
   AddBookmarkRequest,
   AddBookmarkResponse,
+  AwardQuery,
+  DonorAnalytics,
+  DonorAwardDetail,
+  DonorAwardPage,
+  DonorDetail,
+  DonorFacets,
+  DonorOpportunities,
+  DonorPage,
+  DonorQuery,
+  DonorRecipient,
   CalendarGrantsRequest,
   DeadlineFreeGrantsRequest,
   DeadlineFreeGrantsResponse,
@@ -861,4 +871,125 @@ export class Api {
       params: { memberId },
     });
   }
+
+  /* =====================================================
+     DONORS + AWARD HISTORY  (backend/donor-service: IRS, USAspending, NIH, Grants.gov ka asli data)
+     ===================================================== */
+  private donorCache = new Map<string, { at: number; data: Observable<any> }>();
+
+  // Wahi sawaal 5 minute me dobara aaye to purana jawab. Error yaad nahi rakhte, taaki Retry chale.
+  private donorGet<T>(path: string, query: object = {}): Observable<T> {
+    const params = new HttpParams({
+      fromObject: Object.fromEntries(Object.entries(query).filter(([, v]) => v !== '' && v !== null)),
+    });
+    const url = `${environment.donorApi}${path}?${params}`;
+    const old = this.donorCache.get(url);
+    if (old && Date.now() - old.at < 300_000) return old.data;
+
+    const data = this.http.get<T>(url).pipe(
+      timeout(30_000),
+      tap({ error: () => this.donorCache.delete(url) }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+    if (this.donorCache.size > 200) this.donorCache.clear();
+    this.donorCache.set(url, { at: Date.now(), data });
+    return data;
+  }
+
+  getDonors({ states, areas, ids, ...rest }: DonorQuery): Observable<DonorPage> {
+    // ids khali ho tab bhi bhejna hai: "Saved only" par 0 donor, sab nahi
+    return this.donorGet('/donors', {
+      ...rest,
+      state: states,
+      area: areas,
+      ...(ids && { ids: ids.length ? ids : ['-'] }),
+    });
+  }
+
+  getDonorFacets(): Observable<DonorFacets> {
+    return this.donorGet('/donors/facets');
+  }
+
+  getDonor(id: string): Observable<DonorDetail> {
+    return this.donorGet(`/donors/${encodeURIComponent(id)}`);
+  }
+
+  // Donor ke abhi khule hue grants (Grants.gov)
+  getDonorOpportunities(id: string): Observable<DonorOpportunities> {
+    return this.donorGet(`/donors/${encodeURIComponent(id)}/opportunities`);
+  }
+
+  getDonorAnalytics(id: string, query: Pick<AwardQuery, 'type' | 'from' | 'to'>): Observable<DonorAnalytics> {
+    return this.donorGet(`/donors/${encodeURIComponent(id)}/analytics`, query);
+  }
+
+  getDonorAwards(id: string, query: AwardQuery): Observable<DonorAwardPage> {
+    return this.donorGet(`/donors/${encodeURIComponent(id)}/awards`, query);
+  }
+
+  getDonorRecipient(id: string, recipientId: number): Observable<DonorRecipient> {
+    return this.donorGet(`/donors/${encodeURIComponent(id)}/recipients/${recipientId}`);
+  }
+
+  getDonorAward(awardId: number): Observable<DonorAwardDetail> {
+    return this.donorGet(`/awards/${awardId}`);
+  }
+
+  // Export CSV: wahi filter, saare record
+  donorCsvUrl(id: string, { page, pageSize, ...query }: AwardQuery): string {
+    const params = new HttpParams({
+      fromObject: Object.fromEntries(Object.entries(query).filter(([, v]) => v !== '')),
+    });
+    return `${environment.donorApi}/donors/${encodeURIComponent(id)}/awards.csv?${params}`;
+  }
+
+  // "/filings/..." jaisa link ho to aage donor API ka pata
+  donorSourceUrl(url: string): string {
+    return url.startsWith('/') ? environment.donorApi + url : url;
+  }
+
+  /* =====================================================
+     FUTURE API: RECENTLY VIEWED + CONTINUE WHERE YOU LEFT OFF
+     Abhi sab LocalStorage se chalta hai (core/activity.service.ts). API ban jaye to:
+     1) Neeche ke methods uncomment karo, URL apne backend ke hisaab se badlo
+     2) Upar ke '../../datatype' import me RecentItem, WorkState jodo
+     3) activity.service.ts me "FUTURE API" wali lines uncomment karo
+     Response: { successCode: 1, message: "", result: ... }
+     ===================================================== */
+  // // result: [{ id, title, type, url, viewedAt }]  (viewedAt = milliseconds)
+  // getRecentlyViewed(memberId: string): Observable<any> {
+  //   return this.http.get<any>(`${environment.web}/Activity/GetRecentlyViewed`, {
+  //     params: { memberId },
+  //   });
+  // }
+  //
+  // addRecentlyViewed(payload: RecentItem & { memberId: string }): Observable<any> {
+  //   return this.http.post<any>(`${environment.web}/Activity/AddRecentlyViewed`, payload);
+  // }
+  //
+  // removeRecentlyViewed(memberId: string, type: string, id: string): Observable<any> {
+  //   return this.http.post<any>(`${environment.web}/Activity/RemoveRecentlyViewed`, {
+  //     memberId,
+  //     type,
+  //     id,
+  //   });
+  // }
+  //
+  // clearRecentlyViewed(memberId: string): Observable<any> {
+  //   return this.http.post<any>(`${environment.web}/Activity/ClearRecentlyViewed`, { memberId });
+  // }
+  //
+  // // result: { search: { url, detail, note, savedAt, state }, latest: {...}, map: {...} }
+  // getContinueActivity(memberId: string): Observable<any> {
+  //   return this.http.get<any>(`${environment.web}/Activity/GetContinueActivity`, {
+  //     params: { memberId },
+  //   });
+  // }
+  //
+  // saveContinueActivity(payload: {
+  //   memberId: string;
+  //   work: Partial<Record<string, WorkState>>;
+  // }): Observable<any> {
+  //   return this.http.post<any>(`${environment.web}/Activity/SaveContinueActivity`, payload);
+  // }
 }

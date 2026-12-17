@@ -1,0 +1,778 @@
+<div class="da">
+  <!-- ================= HEADER ================= -->
+  <section class="band">
+    <a class="back" [routerLink]="searchRoute"><i class="bi bi-arrow-left"></i> Back to Donor Search</a>
+
+    <div class="band-row">
+      <div class="band-text">
+        <h1>Donor Award History</h1>
+        @if (donor(); as d) {
+          <div class="who">
+            <i class="bi bi-bank" aria-hidden="true"></i>
+            <h2>{{ d.name }}</h2>
+            <span class="loc"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ donorPlace(d) }}</span>
+          </div>
+        } @else if (!failed()) {
+          <div class="sk who-sk"></div>
+        }
+      </div>
+
+      @if (donor() && periods().length) {
+        <div class="band-tools">
+          <label class="pick">
+            <select #p [attr.aria-label]="yearWord() + 's'" (change)="setPeriod(p.value)">
+              @for (x of periods(); track x.value) {
+                <option [value]="x.value" [selected]="x.value === period()">{{ x.label }}</option>
+              }
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <a class="act primary" [href]="csvUrl()" download>
+            <i class="bi bi-download" aria-hidden="true"></i> Export CSV
+          </a>
+        </div>
+      }
+    </div>
+  </section>
+
+  @if (failed() && !donor()) {
+    <section class="box state" role="alert">
+      <i [class]="notFound() ? 'bi bi-search' : 'bi bi-wifi-off'"></i>
+      <b>{{ notFound() ? 'Donor not found' : 'Award history could not be loaded' }}</b>
+      <p>
+        {{ notFound() ? 'This donor is not in our records.' : 'Please check your connection and try again.' }}
+      </p>
+      @if (notFound()) {
+        <a class="act primary" [routerLink]="searchRoute">Go to Donor Search</a>
+      } @else {
+        <button type="button" class="act primary" (click)="retry()">
+          <i class="bi bi-arrow-clockwise"></i> Retry
+        </button>
+      }
+    </section>
+  } @else {
+    <!-- ================= PROFILE ================= -->
+    <section class="box profile" aria-label="Donor profile">
+      @if (donor(); as d) {
+        <dl>
+          <div>
+            <dt>Type</dt>
+            <dd>{{ d.kind }}</dd>
+          </div>
+          @if (d.ein) {
+            <div>
+              <dt>EIN</dt>
+              <dd>{{ einText(d.ein) }}</dd>
+            </div>
+            <div>
+              <dt>Assets{{ d.assetsYear ? ' (' + d.assetsYear + ')' : '' }}</dt>
+              <dd>{{ money(d.assets) }}</dd>
+            </div>
+          } @else {
+            <div>
+              <dt>Agency code</dt>
+              <dd>{{ d.agencyCode }}{{ d.abbreviation ? ' · ' + d.abbreviation : '' }}</dd>
+            </div>
+            <div>
+              <dt>Part of</dt>
+              <dd>{{ d.parent ?? 'Independent agency' }}</dd>
+            </div>
+          }
+          <div>
+            <dt>Website</dt>
+            <dd>
+              @if (d.website) {
+                <a [href]="d.website" target="_blank" rel="noopener noreferrer">{{ siteText(d.website) }}</a>
+              } @else {
+                {{ na }}
+              }
+            </dd>
+          </div>
+          <div class="wide">
+            <dt>Funding interests</dt>
+            <dd>{{ d.areas.join(', ') || na }}</dd>
+          </div>
+        </dl>
+
+        @if (d.types.length > 1) {
+          <div class="seg" role="group" aria-label="Amount type">
+            @for (t of d.types; track t.type) {
+              <button
+                type="button"
+                [class.active]="type() === t.type"
+                [attr.aria-pressed]="type() === t.type"
+                (click)="setType(t.type)"
+              >
+                {{ labels[t.type].tab }}
+              </button>
+            }
+          </div>
+        }
+      } @else {
+        <div class="sk line"></div>
+      }
+    </section>
+
+    @if (statsFailed()) {
+      <section class="box state small" role="alert">
+        <b>The award summary could not be loaded</b>
+        <button type="button" class="act" (click)="retry()">
+          <i class="bi bi-arrow-clockwise"></i> Retry
+        </button>
+      </section>
+    }
+
+    <!-- ================= KPI ================= -->
+    <section class="kpis" aria-label="Summary">
+      <article class="box kpi" data-tone="blue">
+        <span class="kpi-ic"><i class="bi bi-layers"></i></span>
+        <div>
+          <small>Total Awards</small>
+          @if (stats(); as s) {
+            <strong>{{ s.awards | number }}</strong>
+          } @else {
+            <div class="sk num"></div>
+          }
+        </div>
+      </article>
+      <article class="box kpi" data-tone="green">
+        <span class="kpi-ic"><i class="bi bi-cash"></i></span>
+        <div>
+          <small>{{ words().total }}</small>
+          @if (stats(); as s) {
+            <strong [title]="full(s.total)">{{ money(s.total) }}</strong>
+          } @else {
+            <div class="sk num"></div>
+          }
+        </div>
+      </article>
+      <article class="box kpi" data-tone="purple">
+        <span class="kpi-ic"><i class="bi bi-people"></i></span>
+        <div>
+          <small>Unique Recipients</small>
+          @if (stats(); as s) {
+            <strong>{{ s.recipients | number }}</strong>
+          } @else {
+            <div class="sk num"></div>
+          }
+        </div>
+      </article>
+      <article class="box kpi" data-tone="gold">
+        <span class="kpi-ic"><i class="bi bi-tag"></i></span>
+        <div>
+          <small>Median Grant</small>
+          @if (stats(); as s) {
+            <strong>{{ full(s.median) }}</strong>
+          } @else {
+            <div class="sk num"></div>
+          }
+        </div>
+      </article>
+    </section>
+
+    @if (stats(); as s) {
+      <section class="box facts" aria-label="Award size">
+        <div>
+          <small>Average grant</small>
+          <b>{{ full(s.average) }}</b>
+        </div>
+        @if (s.largest; as x) {
+          <button type="button" [disabled]="x.kind !== 'org'" (click)="openRecipient(x.recipientId, x.name)">
+            <small>Largest award · {{ x.year }}</small>
+            <b>{{ full(x.amount) }}</b>
+            <span>{{ x.name }}</span>
+          </button>
+        }
+        @if (s.smallest; as x) {
+          <button type="button" [disabled]="x.kind !== 'org'" (click)="openRecipient(x.recipientId, x.name)">
+            <small>Smallest award · {{ x.year }}</small>
+            <b>{{ full(x.amount) }}</b>
+            <span>{{ x.name }}</span>
+          </button>
+        }
+        @if (s.type === 'obligated') {
+          <div>
+            <small>Paid out so far (outlays)</small>
+            <b>{{ money(s.outlays) }}</b>
+            <span>Separate from obligations</span>
+          </div>
+        }
+      </section>
+    }
+
+    <!-- ================= TREND + NEW VS REPEAT ================= -->
+    <div class="two">
+      <section class="box">
+        <h2>{{ words().chart }}</h2>
+        <div #chartBox class="chart">
+          @if (stats(); as s) {
+            @let c = chart();
+            @if (c.points.length) {
+              <svg
+                [attr.viewBox]="'0 0 ' + c.width + ' ' + c.height"
+                [attr.height]="c.height"
+                role="img"
+                [attr.aria-label]="words().chart + ' by ' + yearWord().toLowerCase()"
+                (mouseleave)="hover.set(null)"
+              >
+                <defs>
+                  <linearGradient id="daFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop class="g1" offset="0" />
+                    <stop class="g2" offset="1" />
+                  </linearGradient>
+                </defs>
+                @for (t of c.ticks; track t.y) {
+                  <line
+                    class="grid"
+                    [class.base]="$first"
+                    [attr.x1]="c.left"
+                    [attr.x2]="c.right"
+                    [attr.y1]="t.y"
+                    [attr.y2]="t.y"
+                  />
+                  <text class="tick" [attr.x]="c.left - 10" [attr.y]="t.y + 4" text-anchor="end">{{ t.label }}</text>
+                }
+                <path class="area" [attr.d]="c.area" fill="url(#daFill)" />
+                <path class="line" [attr.d]="c.line" />
+                @for (p of c.points; track p.year) {
+                  <g
+                    tabindex="0"
+                    [attr.aria-label]="p.year + ': ' + money(p.total) + ', ' + p.awards + ' awards'"
+                    (mouseenter)="hover.set(p.year)"
+                    (focus)="hover.set(p.year)"
+                    (blur)="hover.set(null)"
+                  >
+                    <rect class="hit" [attr.x]="p.x - 24" y="0" width="48" [attr.height]="c.floor" />
+                    <circle [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="hover() === p.year ? 6.5 : 5" />
+                    <text class="value" [attr.x]="p.x" [attr.y]="p.y - 13" text-anchor="middle">{{
+                      hover() === p.year ? (p.awards | number) + (p.awards === 1 ? ' award' : ' awards') : money(p.total)
+                    }}</text>
+                  </g>
+                  <text class="year" [attr.x]="p.x" [attr.y]="c.floor + 22" text-anchor="middle">{{
+                    p.year + (p.year === partialYear() ? '*' : '')
+                  }}</text>
+                }
+              </svg>
+              @if (s.to === partialYear()) {
+                <small class="foot">* Fiscal year {{ partialYear() }} is still in progress.</small>
+              }
+            } @else {
+              <p class="none">No awards in these years.</p>
+            }
+          } @else if (!statsFailed()) {
+            <div class="sk block"></div>
+          }
+        </div>
+      </section>
+
+      <section class="box">
+        <h2>New vs. Repeat Recipients</h2>
+        @if (stats(); as s) {
+          @if (s.recipients) {
+            <div class="donut">
+              <svg
+                viewBox="0 0 200 200"
+                role="img"
+                [attr.aria-label]="s.firstTime + ' first-time and ' + s.repeat + ' repeat recipients'"
+              >
+                <circle class="ring repeat" cx="100" cy="100" r="76" />
+                <circle
+                  class="ring new"
+                  cx="100"
+                  cy="100"
+                  r="76"
+                  pathLength="100"
+                  transform="rotate(-90 100 100)"
+                  [attr.stroke-dasharray]="shareNew() * 100 + ' 100'"
+                />
+                <text class="big" x="100" y="102" text-anchor="middle">{{ s.recipients | number }}</text>
+                <text class="sub" x="100" y="122" text-anchor="middle">recipients</text>
+              </svg>
+              <ul>
+                <li>
+                  <i class="new"></i>
+                  <span>First-time recipients <small>{{ shareNew() | percent: '1.0-0' }}</small></span>
+                  <b>{{ s.firstTime | number }}</b>
+                </li>
+                <li>
+                  <i class="repeat"></i>
+                  <span>Repeat recipients <small>{{ 1 - shareNew() | percent: '1.0-0' }}</small></span>
+                  <b>{{ s.repeat | number }}</b>
+                </li>
+              </ul>
+            </div>
+            <small class="foot">
+              Repeat = funded by this donor in 2 or more years. Our records start in {{ span()?.from }}.
+            </small>
+          } @else {
+            <p class="none">No organizations to compare in these years.</p>
+          }
+        } @else if (!statsFailed()) {
+          <div class="sk block"></div>
+        }
+      </section>
+    </div>
+
+    <!-- ================= STATES + CATEGORIES ================= -->
+    <div class="two even">
+      <section class="box">
+        <h2>Funding by State</h2>
+        @if (stats()) {
+          <ng-container
+            [ngTemplateOutlet]="barList"
+            [ngTemplateOutletContext]="{ list: states(), key: 'state', all: allStates }"
+          />
+        } @else if (!statsFailed()) {
+          <div class="sk block"></div>
+        }
+      </section>
+
+      <section class="box">
+        <h2>Funding Categories</h2>
+        @if (stats()) {
+          <ng-container
+            [ngTemplateOutlet]="barList"
+            [ngTemplateOutletContext]="{ list: categories(), key: 'category', all: allCategories }"
+          />
+        } @else if (!statsFailed()) {
+          <div class="sk block"></div>
+        }
+      </section>
+    </div>
+
+    <!-- ================= TABLE ================= -->
+    <section class="box">
+      <div class="table-head">
+        <h2>Previous Award Recipients</h2>
+        <div class="filters">
+          <label class="find">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input
+              #q
+              type="search"
+              placeholder="Search recipients"
+              aria-label="Search recipients, titles or purposes"
+              [value]="filters().q"
+              (input)="setFilter({ q: q.value.trimStart() })"
+            />
+          </label>
+          <label class="pick">
+            <select #y aria-label="Award year" (change)="setFilter({ year: y.value })">
+              <option value="">All years</option>
+              @for (x of years(); track x.year) {
+                <option [value]="x.year" [selected]="filters().year === '' + x.year">{{ x.year }}</option>
+              }
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <label class="pick">
+            <select #st aria-label="State" (change)="setFilter({ state: st.value })">
+              <option value="">All states</option>
+              @for (x of stats()?.states ?? []; track x.state) {
+                <option [value]="x.state" [selected]="filters().state === x.state">{{ stateName(x.state) }}</option>
+              }
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <label class="pick">
+            <select #c aria-label="Category" (change)="setFilter({ category: c.value })">
+              <option value="">All categories</option>
+              @for (x of stats()?.categories ?? []; track x.category) {
+                <option [value]="x.category" [selected]="filters().category === x.category">
+                  {{ categoryName(x.category) }}
+                </option>
+              }
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <label class="pick">
+            <select #r aria-label="Award amount" (change)="setFilter({ range: +r.value })">
+              @for (x of ranges; track x.label) {
+                <option [value]="$index" [selected]="filters().range === $index">{{ x.label }}</option>
+              }
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          @if (filtered()) {
+            <button type="button" class="link" (click)="resetFilters()">Reset</button>
+          }
+        </div>
+      </div>
+
+      @if (rowsFailed() && !rowsBusy()) {
+        <div class="state small" role="alert">
+          <b>Awards could not be loaded</b>
+          <button type="button" class="act" (click)="retry()"><i class="bi bi-arrow-clockwise"></i> Retry</button>
+        </div>
+      } @else if (rows()?.total === 0 && !rowsBusy()) {
+        <div class="state small">
+          <i class="bi bi-inbox"></i>
+          <b>No awards match your filters</b>
+          <p>Try another name, year or state.</p>
+          @if (filtered()) {
+            <button type="button" class="act" (click)="resetFilters()">Reset filters</button>
+          }
+        </div>
+      } @else {
+        <div class="table-box" [class.busy]="rowsBusy() && rows()">
+          <table [attr.aria-busy]="rowsBusy()">
+            <thead>
+              <tr>
+                <th [attr.aria-sort]="ariaSort('name')">
+                  <button type="button" (click)="sortBy('name')">
+                    Recipient Organization <i [class]="sortIcon('name')"></i>
+                  </button>
+                </th>
+                <th>City</th>
+                <th [attr.aria-sort]="ariaSort('state')">
+                  <button type="button" (click)="sortBy('state')">State <i [class]="sortIcon('state')"></i></button>
+                </th>
+                <th [attr.aria-sort]="ariaSort('year')">
+                  <button type="button" (click)="sortBy('year')">Year <i [class]="sortIcon('year')"></i></button>
+                </th>
+                <th>Project Title</th>
+                <th>Grant Purpose</th>
+                <th class="right" [attr.aria-sort]="ariaSort('amount')">
+                  <button type="button" (click)="sortBy('amount')">
+                    {{ words().column }} <i [class]="sortIcon('amount')"></i>
+                  </button>
+                </th>
+                <th>Source</th>
+                <th><span class="sr">Details</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (rows(); as list) {
+                @for (a of list.items; track a.id) {
+                  <tr (click)="openAward(a)">
+                    <td class="org">
+                      <button type="button" (click)="$event.stopPropagation(); openAward(a)">{{ a.name }}</button>
+                      <small>{{ categoryName(a.category ?? 'NONE') }}</small>
+                    </td>
+                    <td data-label="City"><span [class.na]="!a.city">{{ a.city ?? na }}</span></td>
+                    <td data-label="State"><span [class.na]="!stateText(a)">{{ stateText(a) || na }}</span></td>
+                    <td data-label="Year">{{ a.year }}</td>
+                    <td data-label="Project title" class="text">
+                      <span [class.na]="!a.title">{{ a.title ?? na }}</span>
+                    </td>
+                    <td data-label="Purpose" class="text">
+                      <span [class.na]="!a.purpose">{{ a.purpose ?? na }}</span>
+                    </td>
+                    <td [attr.data-label]="words().column" class="right amount">{{ full(a.amount) }}</td>
+                    <td data-label="Source">
+                      <a
+                        class="src"
+                        [href]="source(a.sourceUrl)"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [title]="'Open the official record: ' + a.source"
+                        (click)="$event.stopPropagation()"
+                        >{{ shortSource(a) }} <i class="bi bi-box-arrow-up-right"></i
+                      ></a>
+                    </td>
+                    <td class="go"><i class="bi bi-chevron-right" aria-hidden="true"></i></td>
+                  </tr>
+                }
+              } @else {
+                @for (i of [1, 2, 3, 4, 5]; track i) {
+                  <tr class="skr">
+                    <td colspan="9"><div class="sk line"></div></td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (rows(); as list) {
+          <p class="sum" aria-live="polite">
+            {{ list.total | number }} {{ list.total === 1 ? 'award' : 'awards' }} · {{ money(list.amount) }}
+            {{ words().tab.toLowerCase() }}
+          </p>
+          <app-pagination
+            [totalItems]="list.total"
+            [pageSize]="pageSize()"
+            [currentPage]="pageNo()"
+            (pageChange)="pageNo.set($event)"
+            (pageSizeChange)="changePageSize($event)"
+          />
+        }
+      }
+    </section>
+
+    <!-- ================= DATA SOURCE ================= -->
+    @if (donor(); as d) {
+      <details class="box origin">
+        <summary><i class="bi bi-patch-check"></i> Where this data comes from</summary>
+        <p><b>{{ words().total }}:</b> {{ words().note }}</p>
+
+        @if (d.ein) {
+          <p>
+            Source: IRS Form 990-PF filings of EIN {{ einText(d.ein) }}. The form does not give recipient EINs, so
+            recipients are matched to the IRS organization list by name and state. Names of individuals are not shown.
+          </p>
+          @if (type() === 'paid') {
+            <div class="checks">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tax year</th>
+                    <th>Filed</th>
+                    <th class="right">Total on IRS form</th>
+                    <th class="right">Awards listed</th>
+                    <th class="right">Not itemized</th>
+                    <th>Check</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of d.filings; track f.objectId) {
+                    <tr>
+                      <td>{{ f.year }}</td>
+                      <td>{{ (f.submitted | date: 'MMM d, y') ?? na }}</td>
+                      <td class="right">{{ full(f.reported) }}</td>
+                      <td class="right">{{ full(f.itemized) }}</td>
+                      <td class="right">{{ full(f.unitemized) }}</td>
+                      <td>
+                        @if (f.reported === null) {
+                          {{ na }}
+                        } @else if (matches(f)) {
+                          <span class="ok"><i class="bi bi-check-circle-fill"></i> Matches</span>
+                        } @else {
+                          <span class="off"><i class="bi bi-exclamation-triangle"></i> Differs in the filing</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else if (d.kind === 'NIH Institute') {
+          <p>
+            Source: NIH RePORTER. Each award is identified by its NIH application ID and the recipient by its UEI.
+          </p>
+        } @else {
+          <p>
+            Source: USAspending.gov. Each grant is identified by its federal award ID and the recipient by its UEI.
+            Grants that were fully cancelled later are not included.
+          </p>
+        }
+
+        @if (stats()?.unitemized; as u) {
+          <p>
+            {{ full(u) }} was reported without a recipient list (for example "see attached" or combined records). It
+            is not part of the numbers above.
+          </p>
+        }
+      </details>
+    }
+  }
+</div>
+
+<!-- ================= DRAWER ================= -->
+<div class="veil" [class.on]="open()" (click)="close()"></div>
+<aside
+  class="drawer"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="da-title"
+  [class.on]="open()"
+  [attr.inert]="open() ? null : ''"
+>
+  @if (open(); as o) {
+    <header>
+      <span>{{ o.award ? 'Award details' : 'Recipient details' }}</span>
+      <button #closeButton type="button" aria-label="Close" (click)="close()"><i class="bi bi-x-lg"></i></button>
+    </header>
+
+    <div class="body">
+      <h2 id="da-title">{{ o.name }}</h2>
+      @if (recipient() ?? o.award; as r) {
+        <p class="sub"><i class="bi bi-geo-alt"></i> {{ place(r) }}</p>
+        @if (r.kind === 'org') {
+          <div class="ids">
+            <span><small>EIN</small>{{ r.ein ? einText(r.ein) : na }}</span>
+            <span><small>UEI</small>{{ r.uei ?? na }}</span>
+          </div>
+        }
+      }
+
+      <!-- Chuna hua award -->
+      @if (o.award; as a) {
+        <section class="one">
+          <div class="pay">
+            <small>{{ labels[a.type].column }} · {{ yearWord() }} {{ a.year }}</small>
+            <strong>{{ full(a.amount) }}</strong>
+          </div>
+          <dl>
+            <div>
+              <dt>Project title</dt>
+              <dd>{{ a.title ?? na }}</dd>
+            </div>
+            <div>
+              <dt>Grant purpose</dt>
+              <dd>{{ a.purpose ?? na }}</dd>
+            </div>
+            <div>
+              <dt>Category</dt>
+              <dd>
+                {{ categoryName(a.category) }}
+                @if (a.categorySource) {
+                  <small>{{ categoryNote(a) }}</small>
+                }
+              </dd>
+            </div>
+            @if (a.type === 'obligated') {
+              <div>
+                <dt>Paid out so far (outlays)</dt>
+                <dd>{{ full(a.outlays) }}</dd>
+              </div>
+            }
+            @if (a.awardDate) {
+              <div>
+                <dt>Award date</dt>
+                <dd>{{ a.awardDate | date: 'MMMM d, y' }}</dd>
+              </div>
+            }
+            <div>
+              <dt>Official record ID</dt>
+              <dd class="mono">{{ a.officialId }}</dd>
+            </div>
+            @for (f of awardDetail()?.official?.facts ?? []; track f[0]) {
+              <div>
+                <dt>{{ f[0] }}</dt>
+                <dd>{{ f[2] === 'money' ? full(+f[1]) : f[1] }}</dd>
+              </div>
+            }
+            @if (awardDetail()?.filing; as f) {
+              <div>
+                <dt>IRS filing date</dt>
+                <dd>{{ (f.submitted | date: 'MMMM d, y') ?? na }}</dd>
+              </div>
+              <div>
+                <dt>Total grants paid on this filing</dt>
+                <dd>{{ full(f.reported) }}</dd>
+              </div>
+            }
+          </dl>
+
+          @if (awardDetail(); as more) {
+            @if (more.official?.text; as t) {
+              @if (t !== a.purpose) {
+                <p class="long" [class.open]="fullText()">{{ t }}</p>
+                @if (t.length > 320) {
+                  <button type="button" class="link" (click)="fullText.set(!fullText())">
+                    {{ fullText() ? 'Show less' : 'Read more' }}
+                  </button>
+                }
+              }
+            } @else if (more.official === null) {
+              <p class="hint">More details from {{ a.source }} are not available right now.</p>
+            }
+          } @else if (!awardFailed()) {
+            <div class="sk line"></div>
+            <div class="sk line"></div>
+          }
+
+          <a class="act primary" [href]="source(a.sourceUrl)" target="_blank" rel="noopener noreferrer">
+            View official record <i class="bi bi-box-arrow-up-right"></i>
+          </a>
+          @if (a.source === 'IRS Form 990-PF') {
+            <p class="hint">
+              Opens the original XML filing from the IRS. You can also look up EIN {{ einText(donor()?.ein) }} on
+              <a href="https://apps.irs.gov/app/eos/" target="_blank" rel="noopener noreferrer"
+                >IRS Tax Exempt Organization Search</a
+              >.
+            </p>
+          }
+        </section>
+      }
+
+      @if (recipientFailed() && !recipient()) {
+        <div class="state small" role="alert">
+          <b>Funding history could not be loaded</b>
+          <button type="button" class="act" (click)="retry()"><i class="bi bi-arrow-clockwise"></i> Retry</button>
+        </div>
+      } @else if (recipient(); as r) {
+        @if (r.kind === 'individual') {
+          <p class="hint">Names and other awards of individuals are not shown, to protect their privacy.</p>
+        } @else {
+          <h3>From {{ donor()?.name }}</h3>
+          <div class="tiles">
+            @for (t of r.totals; track t.type) {
+              <div>
+                <small>{{ labels[t.type].total }}</small>
+                <b>{{ money(t.total) }}</b>
+                <span>{{ countText(t) }}</span>
+              </div>
+            }
+          </div>
+          <ul class="list">
+            @for (x of r.awards; track x.id) {
+              <li>
+                <button type="button" [class.on]="x.id === o.award?.id" (click)="openAward(x)">
+                  <b>{{ x.year }}</b>
+                  <span>
+                    {{ x.title ?? x.purpose ?? na }}
+                    @if (r.totals.length > 1) {
+                      <small>{{ labels[x.type].tab }}</small>
+                    }
+                  </span>
+                  <em>{{ full(x.amount) }}</em>
+                </button>
+              </li>
+            }
+          </ul>
+
+          <h3>Other funding on record</h3>
+          @if (r.others.length) {
+            <ul class="list">
+              @for (x of r.others; track x.id + x.type) {
+                <li>
+                  <a [routerLink]="['/donor-awards', x.id]" (click)="close()">
+                    <span>
+                      {{ x.name }}
+                      <small>
+                        {{ labels[x.type].total }} · {{ countText(x) }}{{ x.exact ? '' : ' · matched by name and state' }}
+                      </small>
+                    </span>
+                    <em>{{ money(x.total) }}</em>
+                  </a>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="hint">No awards from other donors in our records.</p>
+          }
+        }
+      } @else {
+        <div class="sk block"></div>
+      }
+    </div>
+  }
+</aside>
+
+<!-- ================= STATE / CATEGORY BARS ================= -->
+<ng-template #barList let-list="list" let-key="key" let-all="all">
+  <div class="bars" [class.teal]="key === 'category'">
+    @for (b of list.items; track b.key) {
+      <button
+        type="button"
+        [class.on]="filterValue(key) === b.key"
+        [title]="'Show only ' + b.label + ' in the table'"
+        (click)="pickBar(key, b.key)"
+      >
+        <span class="name">{{ b.label }}</span>
+        <span class="track"><span [style.width.%]="b.width"></span></span>
+        <b>{{ money(b.total) }}</b>
+        <small>{{ b.share | percent: '1.0-1' }}</small>
+      </button>
+    } @empty {
+      <p class="none">No awards in these years.</p>
+    }
+  </div>
+  @if (list.count > 7) {
+    <button type="button" class="link" (click)="all.set(!all())">
+      {{ all() ? 'Show less' : 'Show all ' + list.count }}
+    </button>
+  }
+</ng-template>

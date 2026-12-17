@@ -32,7 +32,14 @@ import {
   SortOption,
   StateCountyGrantsRequest,
 } from '../../../datatype';
-import { LATEST_SORT_OPTIONS } from '../../core/mock-data';
+import { LATEST_SORT_OPTIONS, MENU_ROUTES } from '../../core/mock-data';
+import {
+  ActivityService,
+  dropdownItems,
+  oneOf,
+  shortList,
+  whole,
+} from '../../core/activity.service';
 import { Api } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { daysBetween, friendlyUrl, mapDetail, todayStr } from '../../core/grant-utils';
@@ -130,6 +137,7 @@ export class GrantByState implements OnInit {
 
   private isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private destroyRef = inject(DestroyRef);
+  private activity = inject(ActivityService);
 
   // TODO: user ka IP kahin se lena
   private readonly userIp = '115.247.76.82';
@@ -192,8 +200,45 @@ export class GrantByState implements OnInit {
   private favoriteIds = new Map<number | string, number>();
   private favKnown = new Map<number | string, boolean>();
 
+  /* =====================================================
+     CONTINUE WHERE YOU LEFT OFF
+     ===================================================== */
+  // Dashboard ke "Continue Browsing" se aaye ho to pichli state wapas lagao
+  private restore(): void {
+    const s = this.activity.resume('states', this.route);
+    if (!s) return;
+    const state = dropdownItems(s['state']);
+    const county = state.length ? dropdownItems(s['county']) : [];
+    this.applied = { state, county };
+    this.draft = { state: [...state], county: [...county] };
+    this.sortKey = oneOf(s['sortKey'], ['newest', 'deadline', 'title'], 'newest');
+    this.currentPage = whole(s['page'], 1);
+    this.pageSize = whole(s['pageSize'], 10, 100);
+    if (state.length) this.onStateChange(this.draft.state); // county dropdown bharo
+  }
+
+  private remember(): void {
+    const f = this.applied;
+    const detail = [f.state, f.county].map((l) => shortList(l.map((x) => x.name))).filter(Boolean);
+
+    this.activity.remember('states', {
+      url: MENU_ROUTES['states-counties'],
+      detail: detail.join(' · ') || 'All states',
+      note: `Page ${this.currentPage}`,
+      state: {
+        state: f.state,
+        county: f.county,
+        sortKey: this.sortKey,
+        page: this.currentPage,
+        pageSize: this.pageSize,
+      },
+    });
+  }
+
   ngOnInit(): void {
     if (!this.isBrowser) return;
+    this.restore();
+    let first = true;
 
     // ?state=Alaska jaisa param padhna (map se aata hai). Param badle to dobara chalega.
     this.route.queryParamMap
@@ -215,8 +260,11 @@ export class GrantByState implements OnInit {
         } else if (name) {
           console.warn('State not found in States API for:', name);
         }
-        this.currentPage = 1;
+        // Pehli baar me restore() wala page number rehne do
+        if (!first || item) this.currentPage = 1;
+        first = false;
         this.loadGrants();
+        if (item) this.remember();
       });
   }
 
@@ -767,6 +815,7 @@ export class GrantByState implements OnInit {
     this.filtersOpen = false;
     this.countyOpen = false;
     this.loadGrants();
+    this.remember();
   }
 
   onReset(): void {
@@ -778,11 +827,13 @@ export class GrantByState implements OnInit {
     this.countySub?.unsubscribe();
     this.currentPage = 1;
     this.loadGrants();
+    this.activity.forget('states');
   }
 
   onSort(v: SortKey): void {
     this.sortKey = v;
     this.sortCards();
+    this.remember();
   }
 
   onSelect(g: GrantCardData): void {
@@ -799,12 +850,14 @@ export class GrantByState implements OnInit {
   onPageChange(page: number): void {
     this.currentPage = page;
     this.loadGrants();
+    this.remember();
   }
 
   onPageSizeChange(size: number): void {
     this.pageSize = size;
     this.currentPage = 1;
     this.loadGrants();
+    this.remember();
   }
 
   onView(g: GrantCardData): void {

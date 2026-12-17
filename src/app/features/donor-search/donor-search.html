@@ -34,9 +34,9 @@
          ===================================================== -->
     <app-donor-filter
       class="dn-side"
-      [countries]="countries"
-      [focuses]="focuses"
-      [areas]="areas"
+      [countries]="facets().states"
+      [focuses]="facets().focus"
+      [areas]="facets().areas"
       [popular]="popular"
       [value]="filter()"
       [filterTitle]="text.filterTitle"
@@ -52,8 +52,10 @@
       <!-- Toolbar -->
       <div class="dn-tb">
         <span class="dn-count" aria-live="polite">
-          @if (filtered().length) {
-            Showing <b>{{ rangeFrom() }}–{{ rangeTo() }}</b> of <b>{{ filtered().length }}</b> donors
+          @if (loading()) {
+            Loading donors…
+          } @else if (total()) {
+            Showing <b>{{ rangeFrom() }}–{{ rangeTo() }}</b> of <b>{{ total() | number }}</b> donors
           } @else {
             No donors found
           }
@@ -101,7 +103,15 @@
       }
 
       <!-- Donor cards -->
-      <div class="dn-l" [class.g]="view() === 'grid'">
+      <div class="dn-l" [class.g]="view() === 'grid'" [class.busy]="loading()" [attr.aria-busy]="loading()">
+        @if (loading() && !pageItems().length) {
+          @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+            <div class="dn-c dn-sk" aria-hidden="true">
+              <i class="av"></i>
+              <div><i></i><i></i><i class="s"></i></div>
+            </div>
+          }
+        }
         @for (d of pageItems(); track d.id) {
           <article class="dn-c" [style.--c]="color(d)" (click)="openDonor(d)">
             <div class="dn-av" aria-hidden="true">{{ initials(d.name) }}</div>
@@ -110,15 +120,31 @@
               <h3><button type="button" class="dn-n">{{ d.name }}</button></h3>
 
               <div class="dn-m">
-                <span><i class="bi bi-geo-alt"></i>{{ d.country }}</span>
-                <span><i class="bi bi-calendar3"></i>Posted {{ d.posted | date: 'MMMM d, y' }}</span>
+                <span><i class="bi bi-geo-alt"></i>{{ place(d) }}</span>
+                <span>
+                  <i class="bi bi-upc"></i>
+                  @if (d.ein) {
+                    EIN {{ d.ein.slice(0, 2) }}-{{ d.ein.slice(2) }}
+                  } @else {
+                    {{ d.parent ?? d.kind }} · Code {{ d.agencyCode }}
+                  }
+                </span>
+                <span>
+                  <i class="bi bi-calendar3"></i>
+                  {{ d.ein ? 'Latest filing' : 'Latest award' }}
+                  {{ (d.latestDate | date: 'MMMM d, y') ?? 'Information Not Available' }}
+                </span>
               </div>
 
               <div class="dn-u">
                 <i class="bi bi-link-45deg"></i>
-                <a [href]="d.url" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">
-                  {{ shortUrl(d.url) }}
-                </a>
+                @if (d.website) {
+                  <a [href]="d.website" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">
+                    {{ shortUrl(d.website) }}
+                  </a>
+                } @else {
+                  <span class="na">Information Not Available</span>
+                }
               </div>
 
               <div class="dn-tg">
@@ -126,6 +152,10 @@
                   <span><i class="bi bi-check-circle"></i>{{ a }}</span>
                 }
               </div>
+
+              <a class="dn-pa" [routerLink]="['/donor-awards', d.id]" (click)="$event.stopPropagation()">
+                <i class="bi bi-clock-history"></i> Previous Awards
+              </a>
             </div>
 
             <button
@@ -139,7 +169,16 @@
               <i class="bi" [class.bi-heart]="!isSaved(d.id)" [class.bi-heart-fill]="isSaved(d.id)"></i>
             </button>
           </article>
-        } @empty {
+        }
+        @if (failed() && !loading()) {
+          <div class="dn-e" role="alert">
+            <b>Donors could not be loaded</b>
+            Please check your connection and try again.
+            <div class="dn-e-btn">
+              <app-buttons variant="primary" icon="bi-arrow-clockwise" (click)="retry()">Retry</app-buttons>
+            </div>
+          </div>
+        } @else if (!loading() && !pageItems().length) {
           <div class="dn-e">
             <b>{{ savedOnly() && saved().size === 0 ? text.emptySavedTitle : text.emptyTitle }}</b>
             {{ savedOnly() && saved().size === 0 ? text.emptySavedText : text.emptyText }}
@@ -151,7 +190,7 @@
       </div>
 
       <!-- Pagination -->
-      @if (filtered().length) {
+      @if (total()) {
         <div class="dn-pg">
           <label class="dn-pg-l">
             Show
@@ -236,9 +275,12 @@
       <h2>{{ d.name }}</h2>
 
       <div class="dn-m">
-        <span><i class="bi bi-geo-alt"></i>{{ d.country }}</span>
-        <span><i class="bi bi-globe2"></i>Focus: {{ d.focus }}</span>
-        <span><i class="bi bi-calendar3"></i>Posted {{ d.posted | date: 'MMMM d, y' }}</span>
+        <span><i class="bi bi-geo-alt"></i>{{ place(d) }}</span>
+        <span><i class="bi bi-bank"></i>{{ d.kind }}</span>
+        <span>
+          <i class="bi bi-calendar3"></i>{{ d.ein ? 'Latest filing' : 'Latest award' }}
+          {{ (d.latestDate | date: 'MMMM d, y') ?? 'Information Not Available' }}
+        </span>
       </div>
 
       <div class="dn-tg">
@@ -247,30 +289,94 @@
         }
       </div>
 
+      @if (d.mission) {
+        <p class="dn-ms">{{ d.mission }}</p>
+      }
+
       <div class="dn-bx">
-        <small>Reference URL</small>
-        <a [href]="d.url" target="_blank" rel="noopener noreferrer">{{ d.url }}</a>
+        <small>Website</small>
+        @if (d.website) {
+          <a [href]="d.website" target="_blank" rel="noopener noreferrer">{{ d.website }}</a>
+        } @else {
+          <span>Information Not Available</span>
+        }
       </div>
 
+      <dl class="dn-bx dn-fx">
+        @if (d.ein) {
+          <div><dt>EIN</dt><dd>{{ d.ein.slice(0, 2) }}-{{ d.ein.slice(2) }}</dd></div>
+          <div>
+            <dt>Assets{{ d.assetsYear ? ' (' + d.assetsYear + ')' : '' }}</dt>
+            <dd>{{ (d.assets | currency: 'USD' : 'symbol' : '1.0-0') ?? 'Information Not Available' }}</dd>
+          </div>
+        } @else {
+          <div><dt>Agency code</dt><dd>{{ d.agencyCode }}{{ d.abbreviation ? ' · ' + d.abbreviation : '' }}</dd></div>
+          <div><dt>Part of</dt><dd>{{ d.parent ?? 'Independent agency' }}</dd></div>
+        }
+        <div><dt>Awards on record</dt><dd>{{ d.awards | number }} ({{ d.firstYear }}–{{ d.lastYear }})</dd></div>
+      </dl>
+
+      <!-- Funding lene ki jaankari: foundation = IRS form par likha, agency = Grants.gov par khule grants -->
+      <h4 class="dn-sh">Available funding</h4>
+      @if (d.ein) {
+        <div class="dn-bx dn-ap">
+          @if (d.acceptsApplications === false) {
+            This foundation reports that it only funds preselected organizations and does not accept unsolicited requests.
+          } @else if (d.acceptsApplications) {
+            <p><b>How to apply</b>{{ d.applicationInfo ?? 'Information Not Available' }}</p>
+            <p><b>Deadlines</b>{{ d.applicationDeadline ?? 'Information Not Available' }}</p>
+            <p><b>Restrictions</b>{{ d.applicationLimits ?? 'Information Not Available' }}</p>
+          } @else {
+            Information Not Available
+          }
+        </div>
+      } @else {
+        @let open = openGrants();
+        @if (open === 'loading') {
+          <div class="dn-bx">Loading open grants…</div>
+        } @else if (open === 'error') {
+          <div class="dn-bx">Open grants could not be loaded from Grants.gov. Please try again later.</div>
+        } @else if (open && open.items.length) {
+          <div class="dn-sim">
+            @for (o of open.items.slice(0, 5); track o.url) {
+              <a [href]="o.url" target="_blank" rel="noopener noreferrer">
+                <span>{{ o.title }}</span>
+                <small>{{ o.number }} · Closes {{ (o.closes | date: 'MMM d, y') ?? 'Information Not Available' }}</small>
+              </a>
+            }
+          </div>
+          @if (open.total > 5) {
+            <small class="dn-mo">{{ open.total }} open or forecasted grants on Grants.gov</small>
+          }
+        } @else {
+          <div class="dn-bx">{{ open ? 'No open grants on Grants.gov right now.' : 'Information Not Available' }}</div>
+        }
+      }
+
       <div class="dn-ac2">
-        <a class="dn-visit" [href]="d.url" target="_blank" rel="noopener noreferrer">
-          Visit website <i class="bi bi-box-arrow-up-right"></i>
+        <a class="dn-visit" [routerLink]="['/donor-awards', d.id]">
+          <i class="bi bi-clock-history"></i> Previous Awards
         </a>
-        <app-buttons variant="neutral" (click)="copyLink(d.url)">
-          {{ copied() ? 'Copied!' : 'Copy link' }}
-        </app-buttons>
+        @if (d.website; as site) {
+          <a class="dn-visit out" [href]="site" target="_blank" rel="noopener noreferrer">
+            Visit website <i class="bi bi-box-arrow-up-right"></i>
+          </a>
+          <app-buttons variant="neutral" (click)="copyLink(site)">
+            {{ copied() ? 'Copied!' : 'Copy link' }}
+          </app-buttons>
+        }
         <app-buttons variant="neutral" [active]="isSaved(d.id)" (click)="toggleSaved(d.id)">
           {{ isSaved(d.id) ? 'Saved' : 'Save donor' }}
         </app-buttons>
       </div>
 
-      @if (similarDonors().length) {
+      @if (detail()?.similar?.length) {
         <h4 class="dn-sh">Similar donors</h4>
         <div class="dn-sim">
-          @for (x of similarDonors(); track x.id) {
-            <button type="button" (click)="openDonor(x)">
+          @for (x of detail()!.similar; track x.id) {
+            <button type="button" (click)="openSimilar(x.id)">
               <span>{{ x.name }}</span>
-              <small>{{ x.country }}</small>
+              <small>{{ place(x) }}</small>
             </button>
           }
         </div>
